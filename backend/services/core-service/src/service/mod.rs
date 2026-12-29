@@ -17,6 +17,7 @@ pub mod mfa_service;
 pub mod oidc_ext;
 pub mod oidc_service;
 pub mod org_unit_service;
+pub mod periodic_tasks;
 pub mod permission_service;
 pub mod recycle_bin_service;
 pub mod role_service;

@@ -36,6 +36,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     store::bootstrap::run(&state.db).await?;
     core_service::service::seed::run(&state.db).await?;
 
+    // 周期任务骨架（sys_tasks 注册表 + tokio interval）。
+    tokio::spawn(core_service::service::periodic_tasks::run(Arc::clone(
+        &state,
+    )));
+
     // ── OIDC 协议 REST 面（:7790）——axum 独立监听，与 gRPC 并行。──
     let protocol_addr = "0.0.0.0:7790";
     let protocol = tokio::net::TcpListener::bind(protocol_addr).await?;

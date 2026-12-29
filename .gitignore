@@ -28,3 +28,4 @@ rustc-ice-*.txt
 
 # ZCode session artifacts
 .zcode/
+__pycache__/
