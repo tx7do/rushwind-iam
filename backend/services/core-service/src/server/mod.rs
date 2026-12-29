@@ -47,7 +47,15 @@ use proto::proto::identity::service::v1::{
     org_unit_service_server::OrgUnitServiceServer, position_service_server::PositionServiceServer,
     tenant_service_server::TenantServiceServer, user_service_server::UserServiceServer,
 };
-use proto::proto::monitor::service::v1::recycle_bin_service_server::RecycleBinServiceServer;
+use proto::proto::internal_message::service::v1::{
+    internal_message_category_service_server::InternalMessageCategoryServiceServer,
+    internal_message_recipient_service_server::InternalMessageRecipientServiceServer,
+    internal_message_service_server::InternalMessageServiceServer,
+};
+use proto::proto::monitor::service::v1::{
+    monitor_alert_rule_service_server::MonitorAlertRuleServiceServer,
+    recycle_bin_service_server::RecycleBinServiceServer,
+};
 use proto::proto::permission::service::v1::policy_evaluation_log_service_server::PolicyEvaluationLogServiceServer;
 use proto::proto::permission::service::v1::{
     permission_group_service_server::PermissionGroupServiceServer,
@@ -162,6 +170,26 @@ pub fn registry(state: Arc<AppState>) -> tonic::service::Routes {
         ))
         .add_service(TaskServiceServer::new(
             crate::service::ops_services::TaskService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(InternalMessageServiceServer::new(
+            crate::service::msg_services::InternalMessageService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(InternalMessageCategoryServiceServer::new(
+            crate::service::msg_services::InternalMessageCategoryService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(InternalMessageRecipientServiceServer::new(
+            crate::service::msg_services::InternalMessageRecipientService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(MonitorAlertRuleServiceServer::new(
+            crate::service::msg_services::MonitorAlertRuleService {
                 state: Arc::clone(&state),
             },
         ))
