@@ -15,6 +15,7 @@ pub mod language_service;
 pub mod menu_service;
 pub mod mfa_service;
 pub mod msg_services;
+pub mod notification_services;
 pub mod oidc_ext;
 pub mod oidc_service;
 pub mod ops_services;

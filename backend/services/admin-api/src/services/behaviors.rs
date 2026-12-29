@@ -419,4 +419,3 @@ pub async fn revoke_my_consent(
 ) -> Result<pbjson_types::Empty, StatusError> {
     Ok(pbjson_types::Empty {})
 }
-

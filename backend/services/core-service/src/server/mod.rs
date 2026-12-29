@@ -56,6 +56,13 @@ use proto::proto::monitor::service::v1::{
     monitor_alert_rule_service_server::MonitorAlertRuleServiceServer,
     recycle_bin_service_server::RecycleBinServiceServer,
 };
+use proto::proto::notification::service::v1::{
+    notification_preference_service_server::NotificationPreferenceServiceServer,
+    notification_rule_service_server::NotificationRuleServiceServer,
+    notification_service_server::NotificationServiceServer,
+    notification_template_service_server::NotificationTemplateServiceServer,
+};
+use proto::proto::notification_channel::service::v1::notification_channel_service_server::NotificationChannelServiceServer;
 use proto::proto::permission::service::v1::policy_evaluation_log_service_server::PolicyEvaluationLogServiceServer;
 use proto::proto::permission::service::v1::{
     permission_group_service_server::PermissionGroupServiceServer,
@@ -190,6 +197,31 @@ pub fn registry(state: Arc<AppState>) -> tonic::service::Routes {
         ))
         .add_service(MonitorAlertRuleServiceServer::new(
             crate::service::msg_services::MonitorAlertRuleService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(NotificationChannelServiceServer::new(
+            crate::service::notification_services::NotificationChannelService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(NotificationRuleServiceServer::new(
+            crate::service::notification_services::NotificationRuleService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(NotificationTemplateServiceServer::new(
+            crate::service::notification_services::NotificationTemplateService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(NotificationPreferenceServiceServer::new(
+            crate::service::notification_services::NotificationPreferenceService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(NotificationServiceServer::new(
+            crate::service::notification_services::NotificationService {
                 state: Arc::clone(&state),
             },
         ))

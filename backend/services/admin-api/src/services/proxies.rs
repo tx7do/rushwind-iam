@@ -16,6 +16,8 @@ use proto::proto::authentication::service::v1 as authentication_v1;
 use proto::proto::dict::service::v1 as dict_v1;
 use proto::proto::identity::service::v1 as identity_v1;
 use proto::proto::internal_message::service::v1 as internal_message_v1;
+use proto::proto::notification::service::v1 as notification_v1;
+use proto::proto::notification_channel::service::v1 as notification_channel_v1;
 use proto::proto::pagination;
 use proto::proto::permission::service::v1 as permission_v1;
 use proto::proto::resource::service::v1 as resource_v1;
@@ -298,6 +300,116 @@ passthrough_proxy! {
 }
 
 passthrough_proxy! {
+    /// The pass-through proxy of `NotificationChannelServiceHandlers`.
+    proto::gen_admin::services::NotificationChannelServiceHandlers for NotificationChannelProxy {
+        client: notification_channel_v1::notification_channel_service_client::
+            NotificationChannelServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            renamed list_notification_channel(pagination::PagingRequest)
+                -> notification_channel_v1::ListNotificationChannelResponse => list,
+            renamed get_notification_channel(notification_channel_v1::GetNotificationChannelRequest)
+                -> notification_channel_v1::NotificationChannel => get,
+            renamed create_notification_channel(
+                notification_channel_v1::CreateNotificationChannelRequest
+            ) -> notification_channel_v1::NotificationChannel => create,
+            renamed update_notification_channel(
+                notification_channel_v1::UpdateNotificationChannelRequest
+            ) -> pbjson_types::Empty => update,
+            renamed delete_notification_channel(
+                notification_channel_v1::DeleteNotificationChannelRequest
+            ) -> pbjson_types::Empty => delete,
+            renamed send_test_email(notification_channel_v1::SendTestEmailRequest)
+                -> pbjson_types::Empty => send_test_email,
+            renamed send_test(notification_channel_v1::SendTestRequest)
+                -> pbjson_types::Empty => send_test,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `NotificationPreferenceServiceHandlers`.
+    proto::gen_admin::services::NotificationPreferenceServiceHandlers
+        for NotificationPreferenceProxy {
+        client: notification_v1::notification_preference_service_client::
+            NotificationPreferenceServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            renamed get_my_notification_preference(pbjson_types::Empty)
+                -> notification_v1::NotificationPreference => get_my_notification_preference,
+            renamed update_my_notification_preference(
+                notification_v1::UpdateNotificationPreferenceRequest
+            ) -> notification_v1::NotificationPreference => update_my_notification_preference,
+            renamed list_my_notification_categories(pbjson_types::Empty)
+                -> notification_v1::ListMyNotificationCategoriesResponse => list_my_notification_categories,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `NotificationRuleServiceHandlers`.
+    proto::gen_admin::services::NotificationRuleServiceHandlers for NotificationRuleProxy {
+        client: notification_v1::notification_rule_service_client::NotificationRuleServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            renamed list_notification_rule(pagination::PagingRequest)
+                -> notification_v1::ListNotificationRuleResponse => list,
+            renamed get_notification_rule(notification_v1::GetNotificationRuleRequest)
+                -> notification_v1::NotificationRule => get,
+            renamed create_notification_rule(notification_v1::CreateNotificationRuleRequest)
+                -> notification_v1::NotificationRule => create,
+            renamed update_notification_rule(notification_v1::UpdateNotificationRuleRequest)
+                -> pbjson_types::Empty => update,
+            renamed delete_notification_rule(notification_v1::DeleteNotificationRuleRequest)
+                -> pbjson_types::Empty => delete,
+            renamed test_dispatch_notification(notification_v1::TestDispatchNotificationRequest)
+                -> notification_v1::TestDispatchNotificationResponse => test_dispatch,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `NotificationServiceHandlers`.
+    proto::gen_admin::services::NotificationServiceHandlers for NotificationProxy {
+        client: notification_v1::notification_service_client::NotificationServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            renamed list_notification_delivery(pagination::PagingRequest)
+                -> notification_v1::ListNotificationDeliveryResponse => list_delivery,
+            renamed get_notification_delivery(notification_v1::GetNotificationDeliveryRequest)
+                -> notification_v1::NotificationDelivery => get_delivery,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `NotificationTemplateServiceHandlers`.
+    proto::gen_admin::services::NotificationTemplateServiceHandlers for NotificationTemplateProxy {
+        client: notification_v1::notification_template_service_client::
+            NotificationTemplateServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            renamed list_notification_template(pagination::PagingRequest)
+                -> notification_v1::ListNotificationTemplateResponse => list_notification_template,
+            renamed get_notification_template(notification_v1::GetNotificationTemplateRequest)
+                -> notification_v1::NotificationTemplate => get_notification_template,
+            renamed create_notification_template(notification_v1::CreateNotificationTemplateRequest)
+                -> notification_v1::NotificationTemplate => create_notification_template,
+            renamed update_notification_template(notification_v1::UpdateNotificationTemplateRequest)
+                -> pbjson_types::Empty => update_notification_template,
+            renamed delete_notification_template(notification_v1::DeleteNotificationTemplateRequest)
+                -> pbjson_types::Empty => delete_notification_template,
+            renamed render_notification_template(notification_v1::RenderNotificationTemplateRequest)
+                -> notification_v1::RenderNotificationTemplateResponse => render_notification_template,
+        ]
+    }
+}
+
+passthrough_proxy! {
     /// The pass-through proxy of `OperationAuditLogServiceHandlers`.
     proto::gen_admin::services::OperationAuditLogServiceHandlers for OperationAuditLogProxy {
         client: audit_v1::operation_audit_log_service_client::OperationAuditLogServiceClient<
@@ -541,4 +653,3 @@ passthrough_proxy! {
         ]
     }
 }
-

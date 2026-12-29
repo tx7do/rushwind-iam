@@ -190,6 +190,21 @@ pub fn build_router(state: Arc<AppState>) -> axum::Router {
         mount_internal_message_recipient_service => Arc::new(
             proxies::InternalMessageRecipientProxy { state: Arc::clone(&state) },
         ),
+        mount_notification_channel_service => Arc::new(proxies::NotificationChannelProxy {
+            state: Arc::clone(&state),
+        }),
+        mount_notification_rule_service => Arc::new(proxies::NotificationRuleProxy {
+            state: Arc::clone(&state),
+        }),
+        mount_notification_template_service => Arc::new(proxies::NotificationTemplateProxy {
+            state: Arc::clone(&state),
+        }),
+        mount_notification_preference_service => Arc::new(proxies::NotificationPreferenceProxy {
+            state: Arc::clone(&state),
+        }),
+        mount_notification_service => Arc::new(proxies::NotificationProxy {
+            state: Arc::clone(&state),
+        }),
         mount_recycle_bin_service => Arc::new(proxies::RecycleBinProxy {
             state: Arc::clone(&state),
         }),
