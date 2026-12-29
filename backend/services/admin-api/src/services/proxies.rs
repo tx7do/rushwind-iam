@@ -1,0 +1,421 @@
+//! Generated thin-BFF proxies — a table of `passthrough_proxy!`
+//! invocations, one per BFF face (see services/proxy_kit.rs for the
+//! pass/drop/stub/hand method kinds; the BFF and domain methods share
+//! their message types by contract, so no mapping rides here).
+//! DO NOT EDIT; regenerate via scripts/gen-proxies.py when the
+//! contract re-syncs. Hand-written faces (authentication — captcha/
+//! cookie concerns; admin-portal aggregation; file-transfer multipart)
+//! live in their own modules.
+#![allow(clippy::all)]
+#![allow(missing_docs)]
+
+use crate::passthrough_proxy;
+use proto::proto::application::service::v1 as application_v1;
+use proto::proto::audit::service::v1 as audit_v1;
+use proto::proto::authentication::service::v1 as authentication_v1;
+use proto::proto::dict::service::v1 as dict_v1;
+use proto::proto::identity::service::v1 as identity_v1;
+use proto::proto::pagination;
+use proto::proto::permission::service::v1 as permission_v1;
+use proto::proto::resource::service::v1 as resource_v1;
+
+passthrough_proxy! {
+    /// The pass-through proxy of `ApiAuditLogServiceHandlers`.
+    proto::gen_admin::services::ApiAuditLogServiceHandlers for ApiAuditLogProxy {
+        client: audit_v1::api_audit_log_service_client::ApiAuditLogServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> audit_v1::ListApiAuditLogResponse,
+            pass get(audit_v1::GetApiAuditLogRequest) -> audit_v1::ApiAuditLog,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `ApiServiceHandlers`.
+    proto::gen_admin::services::ApiServiceHandlers for ApiProxy {
+        client: resource_v1::api_service_client::ApiServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> resource_v1::ListApiResponse,
+            pass get(resource_v1::GetApiRequest) -> resource_v1::Api,
+            pass create(resource_v1::CreateApiRequest) -> pbjson_types::Empty,
+            pass update(resource_v1::UpdateApiRequest) -> pbjson_types::Empty,
+            pass delete(resource_v1::DeleteApiRequest) -> pbjson_types::Empty,
+            hand sync_apis(pbjson_types::Empty) -> pbjson_types::Empty => sync_apis,
+            hand get_walk_route_data(pbjson_types::Empty)
+                -> resource_v1::ListApiResponse => walk_route_data,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `ApplicationServiceHandlers`.
+    proto::gen_admin::services::ApplicationServiceHandlers for ApplicationProxy {
+        client: application_v1::application_service_client::ApplicationServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> application_v1::ListApplicationResponse,
+            pass get(application_v1::GetApplicationRequest) -> application_v1::Application,
+            pass create(application_v1::CreateApplicationRequest)
+                -> application_v1::CreateApplicationResponse,
+            pass update(application_v1::UpdateApplicationRequest) -> pbjson_types::Empty,
+            pass delete(application_v1::DeleteApplicationRequest) -> pbjson_types::Empty,
+            pass reset_client_secret(application_v1::ResetClientSecretRequest)
+                -> application_v1::ResetClientSecretResponse,
+            pass debug_oidc_flow(application_v1::DebugOidcFlowRequest)
+                -> application_v1::DebugOidcFlowResponse,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `DataAccessAuditLogServiceHandlers`.
+    proto::gen_admin::services::DataAccessAuditLogServiceHandlers for DataAccessAuditLogProxy {
+        client: audit_v1::data_access_audit_log_service_client::DataAccessAuditLogServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> audit_v1::ListDataAccessAuditLogResponse,
+            pass get(audit_v1::GetDataAccessAuditLogRequest) -> audit_v1::DataAccessAuditLog,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `DictEntryServiceHandlers`.
+    proto::gen_admin::services::DictEntryServiceHandlers for DictEntryProxy {
+        client: dict_v1::dict_entry_service_client::DictEntryServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> dict_v1::ListDictEntryResponse,
+            pass create(dict_v1::CreateDictEntryRequest) -> pbjson_types::Empty,
+            pass update(dict_v1::UpdateDictEntryRequest) -> pbjson_types::Empty,
+            pass delete(dict_v1::DeleteDictEntryRequest) -> pbjson_types::Empty,
+            pass list_by_type_code(dict_v1::ListDictEntryByTypeCodeRequest)
+                -> dict_v1::ListDictEntryByTypeCodeResponse,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `DictTypeServiceHandlers`.
+    proto::gen_admin::services::DictTypeServiceHandlers for DictTypeProxy {
+        client: dict_v1::dict_type_service_client::DictTypeServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> dict_v1::ListDictTypeResponse,
+            pass get(dict_v1::GetDictTypeRequest) -> dict_v1::DictType,
+            pass create(dict_v1::CreateDictTypeRequest) -> pbjson_types::Empty,
+            pass update(dict_v1::UpdateDictTypeRequest) -> pbjson_types::Empty,
+            pass delete(dict_v1::DeleteDictTypeRequest) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `LanguageServiceHandlers`.
+    proto::gen_admin::services::LanguageServiceHandlers for LanguageProxy {
+        client: dict_v1::language_service_client::LanguageServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> dict_v1::ListLanguageResponse,
+            pass get(dict_v1::GetLanguageRequest) -> dict_v1::Language,
+            pass create(dict_v1::CreateLanguageRequest) -> pbjson_types::Empty,
+            pass update(dict_v1::UpdateLanguageRequest) -> pbjson_types::Empty,
+            pass delete(dict_v1::DeleteLanguageRequest) -> pbjson_types::Empty,
+            pass batch_create(dict_v1::BatchCreateLanguagesRequest) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `LoginAuditLogServiceHandlers`.
+    proto::gen_admin::services::LoginAuditLogServiceHandlers for LoginAuditLogProxy {
+        client: audit_v1::login_audit_log_service_client::LoginAuditLogServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> audit_v1::ListLoginAuditLogResponse,
+            pass get(audit_v1::GetLoginAuditLogRequest) -> audit_v1::LoginAuditLog,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `MenuServiceHandlers`.
+    proto::gen_admin::services::MenuServiceHandlers for MenuProxy {
+        client: resource_v1::menu_service_client::MenuServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> resource_v1::ListMenuResponse,
+            pass get(resource_v1::GetMenuRequest) -> resource_v1::Menu,
+            pass create(resource_v1::CreateMenuRequest) -> pbjson_types::Empty,
+            pass update(resource_v1::UpdateMenuRequest) -> pbjson_types::Empty,
+            pass delete(resource_v1::DeleteMenuRequest) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `MfaServiceHandlers`.
+    proto::gen_admin::services::MfaServiceHandlers for MfaProxy {
+        client: authentication_v1::mfa_service_client::MfaServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            renamed get_m_f_a_status(authentication_v1::GetMfaStatusRequest)
+                -> authentication_v1::GetMfaStatusResponse => get_mfa_status,
+            pass list_enrolled_methods(authentication_v1::ListEnrolledMethodsRequest)
+                -> authentication_v1::ListEnrolledMethodsResponse,
+            pass start_enroll_method(authentication_v1::StartEnrollMethodRequest)
+                -> authentication_v1::StartEnrollMethodResponse,
+            pass confirm_enroll_method(authentication_v1::ConfirmEnrollMethodRequest)
+                -> authentication_v1::ConfirmEnrollMethodResponse,
+            renamed disable_m_f_a(authentication_v1::DisableMfaRequest)
+                -> pbjson_types::Empty => disable_mfa,
+            renamed revoke_m_f_a_device(authentication_v1::RevokeMfaDeviceRequest)
+                -> pbjson_types::Empty => revoke_mfa_device,
+            pass generate_backup_codes(authentication_v1::GenerateBackupCodesRequest)
+                -> authentication_v1::GenerateBackupCodesResponse,
+            pass list_backup_codes(authentication_v1::ListBackupCodesRequest)
+                -> authentication_v1::ListBackupCodesResponse,
+            stub start_m_f_a_challenge(authentication_v1::StartMfaChallengeRequest)
+                -> authentication_v1::StartMfaChallengeResponse,
+            stub verify_m_f_a_challenge(authentication_v1::VerifyMfaChallengeRequest)
+                -> authentication_v1::VerifyMfaChallengeResponse,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `OperationAuditLogServiceHandlers`.
+    proto::gen_admin::services::OperationAuditLogServiceHandlers for OperationAuditLogProxy {
+        client: audit_v1::operation_audit_log_service_client::OperationAuditLogServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> audit_v1::ListOperationAuditLogResponse,
+            pass get(audit_v1::GetOperationAuditLogRequest) -> audit_v1::OperationAuditLog,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `OrgUnitServiceHandlers`.
+    proto::gen_admin::services::OrgUnitServiceHandlers for OrgUnitProxy {
+        client: identity_v1::org_unit_service_client::OrgUnitServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> identity_v1::ListOrgUnitResponse,
+            pass get(identity_v1::GetOrgUnitRequest) -> identity_v1::OrgUnit,
+            pass create(identity_v1::CreateOrgUnitRequest) -> pbjson_types::Empty,
+            pass update(identity_v1::UpdateOrgUnitRequest) -> pbjson_types::Empty,
+            pass delete(identity_v1::DeleteOrgUnitRequest) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `PermissionAuditLogServiceHandlers`.
+    proto::gen_admin::services::PermissionAuditLogServiceHandlers for PermissionAuditLogProxy {
+        client: audit_v1::permission_audit_log_service_client::PermissionAuditLogServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> audit_v1::ListPermissionAuditLogResponse,
+            pass get(audit_v1::GetPermissionAuditLogRequest) -> audit_v1::PermissionAuditLog,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `PermissionGroupServiceHandlers`.
+    proto::gen_admin::services::PermissionGroupServiceHandlers for PermissionGroupProxy {
+        client: permission_v1::permission_group_service_client::PermissionGroupServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> permission_v1::ListPermissionGroupResponse,
+            pass get(permission_v1::GetPermissionGroupRequest) -> permission_v1::PermissionGroup,
+            pass create(permission_v1::CreatePermissionGroupRequest) -> pbjson_types::Empty,
+            pass update(permission_v1::UpdatePermissionGroupRequest) -> pbjson_types::Empty,
+            pass delete(permission_v1::DeletePermissionGroupRequest) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `PermissionServiceHandlers`.
+    proto::gen_admin::services::PermissionServiceHandlers for PermissionProxy {
+        client: permission_v1::permission_service_client::PermissionServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> permission_v1::ListPermissionResponse,
+            pass get(permission_v1::GetPermissionRequest) -> permission_v1::Permission,
+            pass create(permission_v1::CreatePermissionRequest) -> pbjson_types::Empty,
+            pass update(permission_v1::UpdatePermissionRequest) -> pbjson_types::Empty,
+            pass delete(permission_v1::DeletePermissionRequest) -> pbjson_types::Empty,
+            stub sync_permissions(pbjson_types::Empty) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `PolicyEvaluationLogServiceHandlers`.
+    proto::gen_admin::services::PolicyEvaluationLogServiceHandlers for PolicyEvaluationLogProxy {
+        client: permission_v1::policy_evaluation_log_service_client::
+            PolicyEvaluationLogServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> permission_v1::ListPolicyEvaluationLogResponse,
+            pass get(permission_v1::GetPolicyEvaluationLogRequest)
+                -> permission_v1::PolicyEvaluationLog,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `PositionServiceHandlers`.
+    proto::gen_admin::services::PositionServiceHandlers for PositionProxy {
+        client: identity_v1::position_service_client::PositionServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> identity_v1::ListPositionResponse,
+            pass get(identity_v1::GetPositionRequest) -> identity_v1::Position,
+            pass create(identity_v1::CreatePositionRequest) -> pbjson_types::Empty,
+            pass update(identity_v1::UpdatePositionRequest) -> pbjson_types::Empty,
+            pass delete(identity_v1::DeletePositionRequest) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `RecycleBinServiceHandlers`.
+    proto::gen_admin::services::RecycleBinServiceHandlers for RecycleBinProxy {
+        client: monitor_v1::recycle_bin_service_client::RecycleBinServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            hand list(proto::proto::admin::service::v1::ListRecycleBinRequest)
+                -> proto::proto::admin::service::v1::ListRecycleBinResponse => recycle_list,
+            hand restore(proto::proto::admin::service::v1::RestoreRecycleBinItemRequest)
+                -> pbjson_types::Empty => recycle_restore,
+            hand purge(proto::proto::admin::service::v1::PurgeRecycleBinItemRequest)
+                -> pbjson_types::Empty => recycle_purge,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `RoleServiceHandlers`.
+    proto::gen_admin::services::RoleServiceHandlers for RoleProxy {
+        client: permission_v1::role_service_client::RoleServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> permission_v1::ListRoleResponse,
+            pass get(permission_v1::GetRoleRequest) -> permission_v1::Role,
+            pass create(permission_v1::CreateRoleRequest) -> pbjson_types::Empty,
+            pass update(permission_v1::UpdateRoleRequest) -> pbjson_types::Empty,
+            pass delete(permission_v1::DeleteRoleRequest) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `SessionServiceHandlers`.
+    proto::gen_admin::services::SessionServiceHandlers for SessionProxy {
+        client: admin_v1::session_service_client::SessionServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            hand list_my_sessions(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::ListSessionsResponse => list_my_sessions,
+            hand revoke_my_session(proto::proto::admin::service::v1::RevokeSessionRequest)
+                -> pbjson_types::Empty => revoke_my_session,
+            hand revoke_other_sessions(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::RevokeSessionsResponse => revoke_other_sessions,
+            hand list_all_sessions(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::ListSessionsResponse => list_all_sessions,
+            hand revoke_any_session(proto::proto::admin::service::v1::RevokeAnySessionRequest)
+                -> pbjson_types::Empty => revoke_any_session,
+            hand list_user_sessions(proto::proto::admin::service::v1::ListUserSessionsRequest)
+                -> proto::proto::admin::service::v1::ListSessionsResponse => list_user_sessions,
+            hand revoke_user_sessions(proto::proto::admin::service::v1::RevokeUserSessionsRequest)
+                -> proto::proto::admin::service::v1::RevokeSessionsResponse => revoke_user_sessions,
+            hand list_my_trusted_devices(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::ListTrustedDevicesResponse => list_my_trusted_devices,
+            hand revoke_my_trusted_device(
+                proto::proto::admin::service::v1::RevokeMyTrustedDeviceRequest
+            ) -> pbjson_types::Empty => revoke_my_trusted_device,
+            hand revoke_all_my_trusted_devices(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::RevokeTrustedDevicesResponse => revoke_all_my_trusted_devices,
+            hand list_user_trusted_devices(
+                proto::proto::admin::service::v1::ListUserTrustedDevicesRequest
+            ) -> proto::proto::admin::service::v1::ListTrustedDevicesResponse => list_user_trusted_devices,
+            hand revoke_user_trusted_devices(
+                proto::proto::admin::service::v1::RevokeUserTrustedDevicesRequest
+            ) -> proto::proto::admin::service::v1::RevokeTrustedDevicesResponse => revoke_user_trusted_devices,
+            hand list_my_consents(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::ListConsentsResponse => list_my_consents,
+            hand revoke_my_consent(proto::proto::admin::service::v1::RevokeConsentRequest)
+                -> pbjson_types::Empty => revoke_my_consent,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `TenantServiceHandlers`.
+    proto::gen_admin::services::TenantServiceHandlers for TenantProxy {
+        client: identity_v1::tenant_service_client::TenantServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> identity_v1::ListTenantResponse,
+            pass get(identity_v1::GetTenantRequest) -> identity_v1::Tenant,
+            drop create(identity_v1::CreateTenantRequest) -> pbjson_types::Empty,
+            pass update(identity_v1::UpdateTenantRequest) -> pbjson_types::Empty,
+            pass delete(identity_v1::DeleteTenantRequest) -> pbjson_types::Empty,
+            pass create_tenant_with_admin_user(identity_v1::CreateTenantWithAdminUserRequest)
+                -> pbjson_types::Empty,
+            pass tenant_exists(identity_v1::TenantExistsRequest)
+                -> identity_v1::TenantExistsResponse,
+            stub get_branding(proto::proto::admin::service::v1::GetBrandingRequest)
+                -> proto::proto::admin::service::v1::BrandingResponse,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `UserServiceHandlers`.
+    proto::gen_admin::services::UserServiceHandlers for UserProxy {
+        client: identity_v1::user_service_client::UserServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> identity_v1::ListUserResponse,
+            pass get(identity_v1::GetUserRequest) -> identity_v1::User,
+            pass create(identity_v1::CreateUserRequest) -> identity_v1::User,
+            pass update(identity_v1::UpdateUserRequest) -> pbjson_types::Empty,
+            pass delete(identity_v1::DeleteUserRequest) -> pbjson_types::Empty,
+            pass user_exists(identity_v1::UserExistsRequest) -> identity_v1::UserExistsResponse,
+            pass batch_create(identity_v1::BatchCreateUsersRequest)
+                -> identity_v1::BatchCreateUsersResponse,
+            stub edit_user_password(identity_v1::EditUserPasswordRequest) -> pbjson_types::Empty,
+        ]
+    }
+}

@@ -1,0 +1,161 @@
+//! The server layer — the gRPC face assembly (the tonic registry),
+//! mirroring the reference's `internal/server`. The service modules
+//! live in [`crate::service`]; this module owns registration only, and
+//! the OIDC protocol REST face mounts on the sibling `protocol` module
+//! (Phase 2).
+
+pub mod protocol;
+
+use std::sync::Arc;
+
+use crate::service::{
+    api_service::ApiService,
+    authentication_service::AuthenticationService,
+    dict_entry_service::DictEntryService,
+    dict_type_service::DictTypeService,
+    language_service::LanguageService,
+    menu_service::MenuService,
+    org_unit_service::{
+        OrgUnitService as OrgUnitServiceImpl, PositionService as PositionServiceImpl,
+    },
+    permission_service::{PermissionGroupService, PermissionService as PermissionServiceImpl},
+    role_service::RoleService as RoleServiceImpl,
+    tenant_service::TenantService as TenantServiceImpl,
+    user_service::UserService as UserServiceImpl,
+};
+use crate::state::AppState;
+
+use proto::proto::application::service::v1::application_service_server::ApplicationServiceServer;
+use proto::proto::audit::service::v1::{
+    api_audit_log_service_server::ApiAuditLogServiceServer,
+    data_access_audit_log_service_server::DataAccessAuditLogServiceServer,
+    login_audit_log_service_server::LoginAuditLogServiceServer,
+    operation_audit_log_service_server::OperationAuditLogServiceServer,
+    permission_audit_log_service_server::PermissionAuditLogServiceServer,
+};
+use proto::proto::authentication::service::v1::authentication_service_server::AuthenticationServiceServer;
+use proto::proto::authentication::service::v1::mfa_service_server::MfaServiceServer;
+use proto::proto::dict::service::v1::{
+    dict_entry_service_server::DictEntryServiceServer,
+    dict_type_service_server::DictTypeServiceServer,
+    language_service_server::LanguageServiceServer,
+};
+use proto::proto::identity::service::v1::{
+    org_unit_service_server::OrgUnitServiceServer, position_service_server::PositionServiceServer,
+    tenant_service_server::TenantServiceServer, user_service_server::UserServiceServer,
+};
+use proto::proto::monitor::service::v1::recycle_bin_service_server::RecycleBinServiceServer;
+use proto::proto::permission::service::v1::policy_evaluation_log_service_server::PolicyEvaluationLogServiceServer;
+use proto::proto::permission::service::v1::{
+    permission_group_service_server::PermissionGroupServiceServer,
+    permission_service_server::PermissionServiceServer, role_service_server::RoleServiceServer,
+};
+use proto::proto::resource::service::v1::{
+    api_service_server::ApiServiceServer, menu_service_server::MenuServiceServer,
+};
+
+/// The domain gRPC registry. A service absent from the served list (or
+/// a method left to its generated default) answers Unimplemented — the
+/// reference's servers register every module the same way and land
+/// their logic module by module.
+pub fn registry(state: Arc<AppState>) -> tonic::service::Routes {
+    let auth = AuthenticationService {
+        state: Arc::clone(&state),
+    };
+    let identity = UserServiceImpl {
+        state: Arc::clone(&state),
+    };
+    let tenant = TenantServiceImpl {
+        state: Arc::clone(&state),
+    };
+    let org = OrgUnitServiceImpl {
+        state: Arc::clone(&state),
+    };
+    let position = PositionServiceImpl {
+        state: Arc::clone(&state),
+    };
+    let role = RoleServiceImpl {
+        state: Arc::clone(&state),
+    };
+    let permission = PermissionServiceImpl {
+        state: Arc::clone(&state),
+    };
+    let permission_group = PermissionGroupService {
+        state: Arc::clone(&state),
+    };
+    let menu = MenuService {
+        state: Arc::clone(&state),
+    };
+    let api = ApiService {
+        state: Arc::clone(&state),
+    };
+    let dict_type = DictTypeService {
+        state: Arc::clone(&state),
+    };
+    let dict_entry = DictEntryService {
+        state: Arc::clone(&state),
+    };
+    let language = LanguageService {
+        state: Arc::clone(&state),
+    };
+
+    tonic::service::Routes::default()
+        .add_service(AuthenticationServiceServer::new(auth))
+        .add_service(ApplicationServiceServer::new(
+            crate::service::application_service::ApplicationService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(ApiAuditLogServiceServer::new(
+            crate::service::audit_log_services::ApiAuditLogService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(LoginAuditLogServiceServer::new(
+            crate::service::audit_log_services::LoginAuditLogService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(OperationAuditLogServiceServer::new(
+            crate::service::audit_log_services::OperationAuditLogService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(DataAccessAuditLogServiceServer::new(
+            crate::service::audit_log_services2::DataAccessAuditLogService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(PermissionAuditLogServiceServer::new(
+            crate::service::audit_log_services2::PermissionAuditLogService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(PolicyEvaluationLogServiceServer::new(
+            crate::service::audit_log_services2::PolicyEvaluationLogService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(MfaServiceServer::new(
+            crate::service::mfa_service::MfaService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(RecycleBinServiceServer::new(
+            crate::service::recycle_bin_service::RecycleBinService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(UserServiceServer::new(identity))
+        .add_service(TenantServiceServer::new(tenant))
+        .add_service(OrgUnitServiceServer::new(org))
+        .add_service(PositionServiceServer::new(position))
+        .add_service(RoleServiceServer::new(role))
+        .add_service(PermissionServiceServer::new(permission))
+        .add_service(PermissionGroupServiceServer::new(permission_group))
+        .add_service(MenuServiceServer::new(menu))
+        .add_service(ApiServiceServer::new(api))
+        .add_service(DictTypeServiceServer::new(dict_type))
+        .add_service(DictEntryServiceServer::new(dict_entry))
+        .add_service(LanguageServiceServer::new(language))
+}

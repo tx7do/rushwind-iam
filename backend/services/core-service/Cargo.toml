@@ -1,0 +1,50 @@
+[package]
+name = "core-service"
+description = "The internal core domain service of the IAM (never public-facing for the console — the admin BFF dials it over gRPC): owns the database and Redis exclusively, implements the domain gRPC services (tonic) the BFF dials, and serves the OIDC protocol REST face (:7790)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+proto = { path = "../../crates/proto" }
+store = { path = "../../crates/store" }
+oidc = { path = "../../crates/oidc" }
+rushwind-authn = { git = "https://github.com/tx7do/rushwind", rev = "3f14461e5745801fb48c4c6b9901539f10eddaa8" }
+rushwind-bootstrap = { git = "https://github.com/tx7do/rushwind", rev = "3f14461e5745801fb48c4c6b9901539f10eddaa8" }
+rushwind-authn-jwt = { git = "https://github.com/tx7do/rushwind", rev = "3f14461e5745801fb48c4c6b9901539f10eddaa8" }
+rushwind-http-binding = { git = "https://github.com/tx7do/rushwind", rev = "3f14461e5745801fb48c4c6b9901539f10eddaa8" }
+tonic = { version = "0.14", default-features = false, features = ["codegen", "channel", "router", "server", "transport"] }
+tonic-prost = "0.14"
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+tracing-appender = { workspace = true }
+sea-orm = { workspace = true }
+redis = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_yaml = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+rand = "0.9"
+hex = "0.4"
+base64 = "0.22"
+sha2 = { workspace = true }
+pbjson-types = { workspace = true }
+async-trait = { workspace = true }
+tokio-stream = "0.1"
+prost = { workspace = true }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "json", "form"] }
+# back-channel logout 的 fire-and-forget 通知（阻塞式小客户端即可——独立 task）。
+ureq = { workspace = true }
+bcrypt = "0.15"
+aes = { workspace = true }
+cbc = { workspace = true }
+aes-gcm = { workspace = true }
+sha1 = { workspace = true }
+hmac = { workspace = true }

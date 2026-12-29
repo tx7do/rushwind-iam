@@ -1,0 +1,259 @@
+syntax = "proto3";
+
+package admin.service.v1;
+
+import "gnostic/openapi/v3/annotations.proto";
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/empty.proto";
+
+import "authentication/service/v1/authentication.proto";
+
+// 用户后台登录认证服务
+service AuthenticationService {
+  // 登录
+  rpc Login (authentication.service.v1.LoginRequest) returns (authentication.service.v1.LoginResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/login"
+      body: "*"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // 登出
+  rpc Logout (google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/admin/v1/logout"
+      body: "*"
+    };
+  }
+
+  // 刷新认证令牌
+  rpc RefreshToken (authentication.service.v1.LoginRequest) returns (authentication.service.v1.LoginResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/refresh-token"
+      body: "*"
+    };
+  }
+
+  // 查询平台已授权的能力清单(公开;开源构建恒为空,企业构建按 license 返回)
+  rpc Capabilities (google.protobuf.Empty) returns (CapabilitiesResponse) {
+    option (google.api.http) = {
+      get: "/admin/v1/capabilities"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // 查询账号登录失败锁定状态(公开;登录页在失败后提示剩余时间)
+  rpc GetLoginLockout (authentication.service.v1.GetLoginLockoutRequest) returns (authentication.service.v1.GetLoginLockoutResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/login/lockout/query"
+      body: "*"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // 解除账号登录锁定(管理员解锁被锁定的用户)
+  rpc UnlockLoginLockout (authentication.service.v1.UnlockLoginLockoutRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/admin/v1/login/lockout/unlock"
+      body: "*"
+    };
+  }
+
+  // 企业单点登录:生成 IdP 授权地址与 state(公开)
+  rpc SsoAuthorize (google.protobuf.Empty) returns (SsoAuthorizeResponse) {
+    option (google.api.http) = {
+      get: "/admin/v1/sso/authorize"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // 发送注册验证码(公开)
+  rpc SendRegisterCode (authentication.service.v1.SendVerificationCodeRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/admin/v1/register/send-code"
+      body: "*"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // 凭验证码自助注册(公开)
+  rpc RegisterByCode (authentication.service.v1.RegisterByCodeRequest) returns (authentication.service.v1.RegisterUserResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/register"
+      body: "*"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // 发送 OTP 登录验证码(公开;account=邮箱,防枚举:不存在同样返回成功)
+  rpc SendLoginOtpCode (authentication.service.v1.SendLoginOtpCodeRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/admin/v1/auth/otp/send-code"
+      body: "*"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // OTP 登录(公开):校验验证码 → 登录流程状态机(风控/MFA/令牌签发与密码同路径)
+  rpc LoginByOtp (authentication.service.v1.LoginByOtpRequest) returns (authentication.service.v1.LoginResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/auth/otp/login"
+      body: "*"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // Passkey 优先登录:生成无用户名断言挑战(公开)
+  rpc StartPasskeyLogin (google.protobuf.Empty) returns (authentication.service.v1.StartPasskeyLoginResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/auth/passkey/start"
+      body: "*"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // 完成 Passkey 登录(公开)
+  rpc CompletePasskeyLogin (authentication.service.v1.CompletePasskeyLoginRequest) returns (authentication.service.v1.LoginResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/auth/passkey/complete"
+      body: "*"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // 用户模拟登录(管理员排障):以目标用户身份创建会话并签发令牌;
+  // 会话打 ImpersonatedBy 标记,操作落操作审计
+  rpc ImpersonateUser (authentication.service.v1.ImpersonateUserRequest) returns (authentication.service.v1.LoginResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/auth/impersonate"
+      body: "*"
+    };
+  }
+
+  // 发送找回密码验证码(公开)
+  rpc SendPasswordResetCode (authentication.service.v1.SendVerificationCodeRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/admin/v1/password/reset-code"
+      body: "*"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // 凭验证码重置密码(公开)
+  rpc ResetPasswordByCode (authentication.service.v1.ResetPasswordByCodeRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/admin/v1/password/reset"
+      body: "*"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+
+  // 发送邮箱换绑验证码(需登录,发到新邮箱)
+  rpc SendEmailBindCode (authentication.service.v1.SendEmailBindCodeRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/admin/v1/profile/email/bind-code"
+      body: "*"
+    };
+  }
+
+  // 确认邮箱换绑(需登录)
+  rpc ConfirmEmailBind (authentication.service.v1.ConfirmEmailBindRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/admin/v1/profile/email/bind"
+      body: "*"
+    };
+  }
+
+  // 企业单点登录:授权码换平台令牌(公开)
+  rpc SsoCallback (SsoCallbackRequest) returns (authentication.service.v1.LoginResponse) {
+    option (google.api.http) = {
+      get: "/admin/v1/sso/callback"
+    };
+
+    option(gnostic.openapi.v3.operation) = {
+      security: {}
+    };
+  }
+}
+
+// 能力清单 - 回应
+message CapabilitiesResponse {
+  repeated string capabilities = 1 [
+    json_name = "capabilities",
+    (gnostic.openapi.v3.property) = {
+      description: "已授权的企业能力名,如 sso / field_permission / retention_policy"
+    }
+  ]; // 已授权能力清单
+}
+
+// 单点登录授权地址 - 回应
+message SsoAuthorizeResponse {
+  string authorize_url = 1 [
+    json_name = "authorize_url",
+    (gnostic.openapi.v3.property) = {
+      description: "IdP 授权地址,前端直接跳转"
+    }
+  ]; // IdP 授权地址
+
+  string state = 2 [
+    json_name = "state",
+    (gnostic.openapi.v3.property) = {
+      description: "防 CSRF 状态码,回调时原样带回"
+    }
+  ]; // 防 CSRF 状态码
+}
+
+// 单点登录回调 - 请求
+message SsoCallbackRequest {
+  string provider = 1 [
+    json_name = "provider"
+  ]; // 身份提供方标识(预留多 IdP)
+
+  string code = 2 [
+    json_name = "code",
+    (google.api.field_behavior) = REQUIRED
+  ]; // IdP 返回的授权码
+
+  string state = 3 [
+    json_name = "state",
+    (google.api.field_behavior) = REQUIRED
+  ]; // SsoAuthorize 返回的 state
+}

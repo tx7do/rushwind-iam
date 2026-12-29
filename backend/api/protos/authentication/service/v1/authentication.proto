@@ -1,0 +1,1157 @@
+syntax = "proto3";
+
+package authentication.service.v1;
+
+import "gnostic/openapi/v3/annotations.proto";
+
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/duration.proto";
+
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+
+import "redact/v3/redact.proto";
+
+import "identity/service/v1/user.proto";
+
+import "pagination/v1/pagination.proto";
+
+import "authentication/service/v1/user_token.proto";
+
+// 用户登录认证服务
+service AuthenticationService {
+  // 用户登录
+  rpc Login (LoginRequest) returns (LoginResponse) {}
+
+  // 单点登录换取平台令牌:identifier 必须是已由外部 IdP(OIDC/SAML 等)验证过的
+  // 身份标识,本方法不做凭据校验,仅供受信调用方(如企业版 SSO 回调)使用。
+  rpc SsoLogin (SsoLoginRequest) returns (LoginResponse) {}
+
+  // 用户登出
+  rpc Logout (LogoutRequest) returns (google.protobuf.Empty) {}
+
+  // 注册用户
+  rpc RegisterUser (RegisterUserRequest) returns (RegisterUserResponse) {}
+
+  // 发送注册验证码(邮箱):向未占用的邮箱发送 6 位验证码
+  rpc SendRegisterCode (SendVerificationCodeRequest) returns (google.protobuf.Empty) {}
+
+  // 凭验证码自助注册:校验验证码 → 建号 → 返回用户ID
+  rpc RegisterByCode (RegisterByCodeRequest) returns (RegisterUserResponse) {}
+
+  // 发送找回密码验证码(邮箱)
+  rpc SendPasswordResetCode (SendVerificationCodeRequest) returns (google.protobuf.Empty) {}
+
+  // 凭验证码重置密码:校验验证码 → 改密 → 全端下线
+  rpc ResetPasswordByCode (ResetPasswordByCodeRequest) returns (google.protobuf.Empty) {}
+
+  // 发送邮箱换绑验证码(发到新邮箱,需已登录)
+  rpc SendEmailBindCode (SendEmailBindCodeRequest) returns (google.protobuf.Empty) {}
+
+  // 发送 OTP 登录验证码（account 为邮箱或手机号；防枚举:账号不存在同样返回成功但不发码）
+  rpc SendLoginOtpCode (SendLoginOtpCodeRequest) returns (google.protobuf.Empty) {}
+
+  // OTP 登录:校验验证码 → 复用登录流程状态机（风控/MFA/令牌签发与密码登录同路径）
+  rpc LoginByOtp (LoginByOtpRequest) returns (LoginResponse) {}
+
+  // Passkey 优先登录:生成无用户名断言挑战（allowCredentials 空,authenticator
+  // 弹出 passkey 选择器）
+  rpc StartPasskeyLogin (google.protobuf.Empty) returns (StartPasskeyLoginResponse) {}
+
+  // 完成 Passkey 登录:校验断言 → 凭据反查用户 → 登录流程状态机
+  rpc CompletePasskeyLogin (CompletePasskeyLoginRequest) returns (LoginResponse) {}
+
+  // 用户模拟登录(管理员排障):为目标用户创建会话并签发令牌,会话打
+  // ImpersonatedBy 标记;调用方权限由 OPA 端点策略约束,操作落操作审计
+  rpc ImpersonateUser (ImpersonateUserRequest) returns (LoginResponse) {}
+
+  // 确认邮箱换绑(校验验证码 → 更新用户邮箱)
+  rpc ConfirmEmailBind (ConfirmEmailBindRequest) returns (google.protobuf.Empty) {}
+
+  // 发送成员邀请邮件(发往受邀人邮箱,含接受邀请链接)
+  rpc SendInvitationMail (SendInvitationMailRequest) returns (google.protobuf.Empty) {}
+
+
+  // 刷新认证令牌
+  rpc RefreshToken (LoginRequest) returns (LoginResponse) {}
+
+  // 验证令牌
+  rpc ValidateToken(ValidateTokenRequest) returns (ValidateTokenResponse) {}
+
+  // 验证 Scoped 管理 API 令牌（at_ 前缀 opaque token；SHA-256 摘要命中 +
+  // ENABLED + 未过期才有效）。仅 admin BFF 的 TokenChecker 包装层调用。
+  rpc ValidateApiToken(ValidateApiTokenRequest) returns (ValidateApiTokenResponse) {}
+
+  // 获取访问令牌列表
+  rpc GetAccessTokens(GetAccessTokensRequest) returns (GetAccessTokensResponse) {}
+
+  // 根据令牌ID撤销令牌
+  rpc RevokeTokenById (RevokeTokenByIdRequest) returns (google.protobuf.Empty) {}
+
+  // 拉黑令牌
+  rpc BlockToken (BlockTokenRequest) returns (BlockTokenResponse) {}
+
+  // 解封令牌
+  rpc UnblockToken (UnblockTokenRequest) returns (google.protobuf.Empty) {}
+
+
+  // 获取当前用户身份信息
+  rpc WhoAmI(google.protobuf.Empty) returns (WhoAmIResponse) {}
+
+  // ── OIDC 浏览器会话(设备可见性;admin BFF 代理调用) ──
+
+  // 列用户活跃会话
+  rpc ListOidcSessions (ListOidcSessionsRequest) returns (ListOidcSessionsResponse) {}
+
+  // 踢出单个会话(连带失效其 refresh token + back-channel 通知)
+  rpc RevokeOidcSession (RevokeOidcSessionRequest) returns (google.protobuf.Empty) {}
+
+  // 踢出用户全部会话(keep_session_id 非空则保留该条)
+  rpc RevokeOidcUserSessions (RevokeOidcUserSessionsRequest) returns (RevokeOidcUserSessionsResponse) {}
+
+  // ── 信任设备(MFA 记住本设备;admin BFF 代理调用) ──
+
+  // 列用户的信任设备
+  rpc ListTrustedDevices (ListTrustedDevicesRequest) returns (ListTrustedDevicesResponse) {}
+
+  // 撤销一台信任设备(下次该设备登录重新走 MFA 挑战)
+  rpc RevokeTrustedDevice (RevokeTrustedDeviceRequest) returns (google.protobuf.Empty) {}
+
+  // 撤销用户全部信任设备
+  rpc RevokeAllTrustedDevices (RevokeAllTrustedDevicesRequest) returns (RevokeTrustedDevicesResponse) {}
+
+  // ── 风控判定事件(自适应风控每次命中落一行,管理面回溯用) ──
+
+  // 查询风控判定事件(分页;支持按用户/等级过滤,过滤经 paging 的 query/filter 传递)
+  rpc ListRiskEvents (pagination.PagingRequest) returns (ListRiskEventsResponse) {}
+
+  // ── Hook/Action 派发记录(持久化;管理面回溯,进程内环形缓冲之外的落库事实) ──
+
+  // 查询钩子派发记录(按事件类型过滤 + 分页,时间倒序)
+  rpc ListHookDeliveries (ListHookDeliveriesRequest) returns (ListHookDeliveriesResponse) {}
+
+  // ── OIDC 授权同意(consent) ──
+
+  // 列出用户已授权的应用
+  rpc ListOAuthConsents (ListOAuthConsentsRequest) returns (ListOAuthConsentsResponse) {}
+
+  // 撤销对某应用的授权(下次授权重新询问)
+  rpc RevokeOAuthConsent (RevokeOAuthConsentRequest) returns (google.protobuf.Empty) {}
+
+  // ── 登录失败锁定 ──
+
+  // 查询账号是否被锁定（自助查看用）
+  rpc GetLoginLockout (GetLoginLockoutRequest) returns (GetLoginLockoutResponse) {}
+
+  // 解除账号登录锁定（管理员或用户自助解锁）
+  rpc UnlockLoginLockout (UnlockLoginLockoutRequest) returns (google.protobuf.Empty) {}
+}
+
+message GetLoginLockoutRequest {
+  string username = 1 [json_name = "username"];
+  // 客户端 IP（可选；传入则同时查询 IP 维度的锁定）
+  string ip = 2 [json_name = "ip"];
+}
+
+message GetLoginLockoutResponse {
+  bool locked = 1 [json_name = "locked"];
+  // 剩余锁定秒数（未锁定为 0）
+  int32 remaining_seconds = 2 [json_name = "remainingSeconds"];
+  // 窗口内已失败次数（未锁定时可提示用户还剩几次机会）
+  int32 failure_count = 3 [json_name = "failureCount"];
+}
+
+message UnlockLoginLockoutRequest {
+  string username = 1 [json_name = "username"];
+  // 传入则同时解除 IP 维度锁定
+  string ip = 2 [json_name = "ip"];
+}
+
+// 已授权应用条目
+message OAuthConsentItem {
+  string client_id = 1 [json_name = "clientId"];
+  // 客户端展示名（取不到回退 client_id）
+  string client_name = 2 [json_name = "clientName"];
+  // 已同意的 scope（空格分隔）
+  string scope = 3 [json_name = "scope"];
+  google.protobuf.Timestamp granted_at = 4 [json_name = "grantedAt"];
+}
+
+message ListOAuthConsentsRequest {
+  int64 user_id = 1 [json_name = "userId"];
+}
+
+message ListOAuthConsentsResponse {
+  repeated OAuthConsentItem items = 1 [json_name = "items"];
+}
+
+message RevokeOAuthConsentRequest {
+  int64 user_id = 1 [json_name = "userId"];
+  string client_id = 2 [json_name = "clientId"];
+}
+
+// 会话条目(OIDC 浏览器会话;字段来自 core 的 Redis 会话元数据)
+message OidcSessionItem {
+  int64 user_id = 100 [json_name = "userId"];
+  string session_id = 1 [json_name = "sessionId"];
+  string username = 2 [json_name = "username"];
+  string user_agent = 3 [json_name = "userAgent"];
+  string ip = 4 [json_name = "ip"];
+  string auth_method = 5 [json_name = "authMethod"];
+  repeated string client_ids = 6 [json_name = "clientIds"];
+  google.protobuf.Timestamp created_at = 7 [json_name = "createdAt"];
+  google.protobuf.Timestamp last_seen = 8 [json_name = "lastSeen"];
+  // 由 IP 解析出的地理位置，仅作展示；无法解析时为空字符串
+  string location = 9 [json_name = "location"];
+}
+
+message ListOidcSessionsRequest {
+  int64 user_id = 1 [json_name = "userId"];
+  // all=true 时忽略 user_id,返回全量在线会话(管理面"在线会话监控"专用,按最后活跃倒序)
+  optional bool all = 2 [json_name = "all"];
+  // 返回条数上限(all=true 时生效,默认 500)
+  optional int32 limit = 3 [json_name = "limit"];
+}
+
+message ListOidcSessionsResponse {
+  repeated OidcSessionItem items = 1 [json_name = "items"];
+}
+
+message RevokeOidcSessionRequest {
+  int64 user_id = 1 [json_name = "userId"];
+  string session_id = 2 [json_name = "sessionId"];
+}
+
+message RevokeOidcUserSessionsRequest {
+  int64 user_id = 1 [json_name = "userId"];
+  string keep_session_id = 2 [json_name = "keepSessionId"];
+}
+
+message RevokeOidcUserSessionsResponse {
+  int32 revoked = 1 [json_name = "revoked"];
+}
+
+// 信任设备条目(MFA 记住本设备;事实源是 core 的 Redis 设备令牌)
+message TrustedDeviceItem {
+  string token = 1 [json_name = "token"];
+  string token_prefix = 2 [json_name = "tokenPrefix"];
+  // 登录时上报的设备唯一标识(可能为空)
+  string device_id = 3 [json_name = "deviceId"];
+  // 签发时客户端 IP(可能为空)
+  string ip = 4 [json_name = "ip"];
+  google.protobuf.Timestamp issued_at = 5 [json_name = "issuedAt"];
+  google.protobuf.Timestamp expires_at = 6 [json_name = "expiresAt"];
+  // 最近一次凭该设备令牌成功登录的时间(未再用过为空)
+  google.protobuf.Timestamp last_used_at = 7 [json_name = "lastUsedAt"];
+}
+
+message ListTrustedDevicesRequest {
+  int64 user_id = 1 [json_name = "userId"];
+}
+
+message ListTrustedDevicesResponse {
+  repeated TrustedDeviceItem items = 1 [json_name = "items"];
+}
+
+message RevokeTrustedDeviceRequest {
+  int64 user_id = 1 [json_name = "userId"];
+  string token = 2 [json_name = "token"];
+}
+
+message RevokeAllTrustedDevicesRequest {
+  int64 user_id = 1 [json_name = "userId"];
+}
+
+message RevokeTrustedDevicesResponse {
+  int32 revoked = 1 [json_name = "revoked"];
+}
+
+// 风控判定事件条目（Level > None 的判定各落一行）
+message RiskEvent {
+  int64 id = 1 [json_name = "id"];
+  int64 tenant_id = 2 [json_name = "tenantId"];
+  int64 user_id = 3 [json_name = "userId"];
+  string username = 4 [json_name = "username"];
+  string ip = 5 [json_name = "ip"];
+  string user_agent = 6 [json_name = "userAgent"];
+  string device_fingerprint = 7 [json_name = "deviceFingerprint"];
+  // 风险等级: none/low/medium/high
+  string level = 8 [json_name = "level"];
+  // 评分（社区版评分型评估器;企业版评估器可为 0）
+  int32 score = 9 [json_name = "score"];
+  // 命中信号（failed_attempts,distinct_ips,new_device,new_ip）
+  string reason = 10 [json_name = "reason"];
+  bool deny = 11 [json_name = "deny"];
+  bool require_mfa = 12 [json_name = "requireMfa"];
+  // 仅观察模式降级（判定命中但放行）
+  bool observe_only = 13 [json_name = "observeOnly"];
+  google.protobuf.Timestamp created_at = 14 [json_name = "createdAt"];
+}
+
+message ListRiskEventsResponse {
+  uint32 total = 1 [json_name = "total"];
+  repeated RiskEvent items = 2 [json_name = "items"];
+}
+
+// 钩子派发记录条目(每次派发的每个动作一行)
+message HookDeliveryItem {
+  int64 id = 1 [json_name = "id"];
+  string event_type = 2 [json_name = "eventType"];
+  string action = 3 [json_name = "action"];
+  int64 tenant_id = 4 [json_name = "tenantId"];
+  int64 actor_id = 5 [json_name = "actorId"];
+  int64 subject_id = 6 [json_name = "subjectId"];
+  bool success = 7 [json_name = "success"];
+  string error = 8 [json_name = "error"];
+  int64 duration_ms = 9 [json_name = "durationMs"];
+  google.protobuf.Timestamp created_at = 10 [json_name = "createdAt"];
+}
+
+message ListHookDeliveriesRequest {
+  // 事件类型过滤(空=全部)
+  string event_type = 1 [json_name = "eventType"];
+  // 页码(从 1 起)
+  int32 page = 2 [json_name = "page"];
+  // 每页条数(默认 20,上限 100)
+  int32 page_size = 3 [json_name = "pageSize"];
+}
+
+message ListHookDeliveriesResponse {
+  int64 total = 1 [json_name = "total"];
+  repeated HookDeliveryItem items = 2 [json_name = "items"];
+}
+
+// 单点登录换取令牌 - 请求
+message SsoLoginRequest {
+  string provider = 1 [
+    json_name = "provider",
+    (gnostic.openapi.v3.property) = {
+      description: "外部身份提供方标识,如 oidc / ldap"
+    }
+  ]; // 外部身份提供方标识
+
+  string identity_type = 2 [
+    json_name = "identity_type",
+    (gnostic.openapi.v3.property) = {
+      description: "身份标识类型,当前支持 email"
+    }
+  ]; // 身份标识类型
+
+  string identifier = 3 [
+    json_name = "identifier",
+    (google.api.field_behavior) = REQUIRED,
+    (gnostic.openapi.v3.property) = {
+      description: "已验证的身份标识(如邮箱)"
+    }
+  ]; // 已验证的身份标识
+
+  ClientType client_type = 4 [
+    json_name = "client_type"
+  ]; // 客户端类型
+
+  string client_id = 5 [
+    json_name = "client_id"
+  ]; // 客户端标识
+
+  string device_id = 6 [
+    json_name = "device_id"
+  ]; // 设备标识
+
+  // DPoP 公钥指纹（RFC 9449 §10）：非空时把令牌绑定到该公钥。
+  optional string dpop_jkt = 7 [
+    json_name = "dpop_jkt",
+    (gnostic.openapi.v3.property) = {
+      description: "DPoP 公钥指纹(JWK thumbprint)"
+    }
+  ];
+
+  // mTLS 客户端证书指纹（RFC 8705 §3.1，x5t#S256）：非空时把令牌绑定到该证书。
+  optional string mtls_x5t_s256 = 8 [
+    json_name = "mtls_x5t_s256",
+    (gnostic.openapi.v3.property) = {
+      description: "mTLS 客户端证书指纹(x5t#S256)"
+    }
+  ];
+}
+
+// 授权类型
+enum GrantType {
+  password = 0; // 密码模式（Resource Owner Password Credentials Grant）
+  client_credentials = 1; // 客户端模式（Client Credentials Grant）
+  authorization_code = 2; // 授权码模式（Authorization Code Grant）
+  refresh_token = 3;  // 刷新令牌 (Refresh Token)
+  implicit = 4;  // 简化模式 (Implicit Grant)
+}
+
+// 令牌类型
+enum TokenType {
+  bearer = 0; // Bearer
+  mac = 1; // MAC
+  dpop = 2; // DPoP（RFC 9449：持有者绑定令牌）
+  mtls = 3; // mTLS（RFC 8705：证书绑定令牌）
+}
+
+// 客户端类型
+enum ClientType {
+  admin = 0; // 管理端
+  client = 1; // 客户端应用（非管理端接入方）
+}
+
+// 令牌类别
+enum TokenCategory {
+  TOKEN_CATEGORY_UNSPECIFIED = 0; // 由服务端根据 token 推断（默认）
+
+  ACCESS = 1;  // 访问令牌
+  REFRESH = 2; // 刷新令牌
+}
+
+// 用户登录 - 请求
+message LoginRequest {
+  GrantType grant_type = 1 [
+    json_name = "grant_type",
+    (google.api.field_behavior) = REQUIRED,
+    (gnostic.openapi.v3.property) = {
+      description: "授权类型，此处的值固定为\"password\"，必选项。",
+      default: {string: "password"}
+    }
+  ]; // 授权类型，此处的值固定为"password"，必选项。
+
+  optional string client_id = 2 [
+    json_name = "client_id",
+    (gnostic.openapi.v3.property) = {
+      description: "客户端ID"
+    }
+  ];
+  optional string client_secret = 3 [
+    json_name = "client_secret",
+    (gnostic.openapi.v3.property) = {
+      description: "客户端密钥"
+    }
+  ];
+
+  optional string scope = 4 [
+    json_name = "scope",
+    (gnostic.openapi.v3.property) = {
+      description: "以空格分隔的用户授予范围列表。如果未提供，scope则授权任何范围，默认为空列表。"
+    }
+  ]; // 以空格分隔的范围列表。如果未提供，scope则授权任何范围，默认为空列表。
+
+  optional string redirect_uri = 5 [
+    json_name = "redirect_uri",
+    (gnostic.openapi.v3.property) = {description: "跳转链接"}
+  ]; // 跳转链接
+
+  optional int64 user_id = 6 [
+    json_name = "user_id",
+    (gnostic.openapi.v3.property) = {
+      description: "用户ID"
+    }
+  ]; // 用户ID
+
+  // 登录标识（用户名、邮箱、手机号三选一）
+  oneof identifier {
+    string username = 10 [
+      json_name = "username",
+      (gnostic.openapi.v3.property) = {description: "用户名"}
+    ]; // 用户名
+    string email = 11 [
+      json_name = "email",
+      (gnostic.openapi.v3.property) = {description: "电子邮件地址"}
+    ]; // 电子邮件地址
+    string mobile = 12 [
+      json_name = "mobile",
+      (gnostic.openapi.v3.property) = {description: "手机号"}
+    ]; // 手机号
+  }
+
+  optional string password = 19 [
+    (redact.v3.value).string = "",
+    json_name = "password",
+    (gnostic.openapi.v3.property) = {description: "用户的密码"}
+  ]; // 用户的密码，必选项。
+
+  optional string refresh_token = 20 [
+    json_name = "refresh_token",
+    (gnostic.openapi.v3.property) = {
+      description: "更新令牌，用来获取下一次的访问令牌，可选项。如果访问令牌将过期，则返回刷新令牌很有用，应用程序可以使用该刷新令牌来获取另一个访问令牌。但是，通过隐式授予颁发的令牌不能颁发刷新令牌。"
+    }
+  ]; // 更新令牌，用来获取下一次的访问令牌，必选项。
+
+  optional string code = 30 [
+    json_name = "code",
+    (gnostic.openapi.v3.property) = {
+      description: "授权请求中收到的一次性验证/认证码。(当使用授权码模式时)"
+    }
+  ]; // 授权请求中收到的一次性验证/认证码。(当使用授权码模式时)
+
+  optional ClientType client_type = 40 [
+    json_name = "client_type",
+    (gnostic.openapi.v3.property) = {
+      description: "客户端类型"
+    }
+  ]; // 客户端类型
+
+  optional string device_id = 50 [
+    json_name = "device_id",
+    (gnostic.openapi.v3.property) = {
+      description: "设备唯一标识（可选），用于设备绑定、推送、风控等"
+    }
+  ];
+
+  optional string jti = 60 [
+    json_name = "jti",
+    (gnostic.openapi.v3.property) = {
+      description: "建议客户端生成并提供 jti（JWT ID）作为唯一标识，服务端可据此防止重放攻击"
+    }
+  ];
+  // DPoP 公钥指纹（RFC 9449 §10）：客户端把 DPoP 证明公钥的 JWK thumbprint 放在这里，
+  // 服务端签发时把 cnf.jkt 绑定到令牌；非空时后续用该令牌必须携带匹配的 DPoP 证明。
+  optional string dpop_jkt = 61 [
+    json_name = "dpop_jkt",
+    (gnostic.openapi.v3.property) = {
+      description: "DPoP 公钥指纹(JWK thumbprint)"
+    }
+  ];
+  // mTLS 客户端证书指纹（RFC 8705 §3.1，x5t#S256）：非空时把令牌绑定到该证书，
+  // 后续使用该令牌必须携带同一证书（经网关转发头提供）。
+  optional string mtls_x5t_s256 = 62 [
+    json_name = "mtls_x5t_s256",
+    (gnostic.openapi.v3.property) = {
+      description: "mTLS 客户端证书指纹(x5t#S256)"
+    }
+  ];
+  // 记住本设备（信任设备）：为 true 且登录成功时签发设备令牌，
+  // 后续同一设备登录可凭设备令牌跳过 MFA 挑战。
+  optional bool remember_device = 63 [
+    json_name = "remember_device",
+    (gnostic.openapi.v3.property) = {
+      description: "记住本设备（信任设备）"
+    }
+  ];
+  // 设备令牌：已信任设备再次登录时携带，命中且未过期则跳过 MFA 挑战。
+  optional string device_token = 64 [
+    json_name = "device_token",
+    (gnostic.openapi.v3.property) = {
+      description: "信任设备令牌"
+    }
+  ];
+  // 人机校验令牌（登录页 CAPTCHA widget 产出）：authenticator.captcha.enabled=true
+  // 时密码登录强制校验（provider=turnstile/hcaptcha 的 siteverify 协议）。
+  optional string captcha_token = 65 [
+    json_name = "captcha_token",
+    (gnostic.openapi.v3.property) = {
+      description: "人机校验令牌（CAPTCHA）"
+    }
+  ]; // 人机校验令牌（CAPTCHA）
+}
+
+// 用户登录 - 回应
+message LoginResponse {
+  TokenType token_type = 1 [
+    json_name = "token_type",
+    (gnostic.openapi.v3.property) = {
+      description: "令牌的类型，该值大小写不敏感，必选项，可以是bearer类型或mac类型，通常只是字符串“Bearer”。",
+      default: {string: "Bearer"}
+    }
+  ]; // 令牌类型，该值大小写不敏感，必选项，可以是bearer类型或mac类型。
+
+  string access_token = 2 [
+    json_name = "access_token",
+    (gnostic.openapi.v3.property) = {
+      description: "访问令牌，必选项。授权服务器颁发的访问令牌字符串。"
+    }
+  ]; // 访问令牌，必选项。
+
+  int64 expires_in = 3 [
+    json_name = "expires_in",
+    (gnostic.openapi.v3.property) = {
+      description: "访问令牌过期时间（秒）"
+    }
+  ]; // 访问令牌过期时间（秒）
+
+  optional string refresh_token = 4 [
+    json_name = "refresh_token",
+    (gnostic.openapi.v3.property) = {
+      description: "更新令牌，用来获取下一次的访问令牌，可选项。如果访问令牌将过期，则返回刷新令牌很有用，应用程序可以使用该刷新令牌来获取另一个访问令牌。但是，通过隐式授予颁发的令牌不能颁发刷新令牌。"
+    }
+  ]; // 更新令牌，用来获取下一次的访问令牌，可选项。
+
+  optional string scope = 5 [
+    json_name = "scope",
+    (gnostic.openapi.v3.property) = {
+      description: "以空格分隔的用户授予范围列表。如果未提供，scope则授权任何范围，默认为空列表。"
+    }
+  ]; // 以空格分隔的用户授予范围列表。如果未提供，scope则授权任何范围，默认为空列表。
+
+  optional int64 refresh_expires_in = 6 [
+    json_name = "refresh_expires_in",
+    (gnostic.openapi.v3.property) = {
+      description: "刷新令牌过期时间（秒）"
+    }
+  ]; // 刷新令牌过期时间（秒）
+
+  optional string id_token = 7 [
+    json_name = "id_token",
+    (gnostic.openapi.v3.property) = {
+      description: "ID 令牌，OpenID Connect 扩展中定义的 JWT 格式令牌"
+    }
+  ]; // ID 令牌，OpenID Connect 扩展中定义的 JWT 格式令牌
+  // MFA 挑战操作标识：当用户绑定了 MFA 因子且密码校验通过时，服务端不签发
+  // access_token，而是返回此 operation_id。前端据此跳转 MFA 挑战页，提交
+  // TOTP 验证码到 MFAService.VerifyMFAChallenge。该字段非空时 access_token
+  // 必为空字符串；验证通过后由 VerifyMFAChallenge 返回真 token。
+  optional string mfa_operation_id = 8 [
+    json_name = "mfa_operation_id",
+    (gnostic.openapi.v3.property) = {
+      description: "MFA 挑战操作标识。非空表示登录需二次验证，此时 access_token 为空。"
+    }
+  ];
+
+  // 本次登录对应的设备会话标识。控制台登录也会落会话，「我的登录设备」据此
+  // 把当前这台标出来；空值表示服务端未启用会话（不影响登录）。
+  optional string session_id = 9 [
+    json_name = "sessionId",
+    (gnostic.openapi.v3.property) = {
+      description: "登录设备会话标识（用于设备列表标记当前设备）。"
+    }
+  ];
+  // 信任设备令牌：仅当请求带 remember_device=true 且登录成功时返回；
+  // 客户端保存后，下次登录在 device_token 里带上即可跳过 MFA 挑战。
+
+  // 强制 MFA 注册标志：用户命中强制 MFA 策略（authenticator.yaml 的
+  // mfa_enforcement 段）且尚未绑定任何因子——前端应引导至绑定页完成注册。
+  optional bool mfa_enrollment_required = 13 [
+    json_name = "mfa_enrollment_required",
+    (gnostic.openapi.v3.property) = {
+      description: "是否需要注册 MFA 因子（强制策略命中且未绑定）"
+    }
+  ]; // 是否需要注册 MFA 因子
+
+  // 强制改密标志：管理员重置/创建（初始密码）后置 true——前端应引导至改密页
+  // 完成修改（本人改密成功后清除并全端下线）。
+  optional bool must_change_password = 14 [
+    json_name = "must_change_password",
+    (gnostic.openapi.v3.property) = {
+      description: "是否需要强制修改密码"
+    }
+  ]; // 是否需要强制修改密码
+  optional string device_token = 12 [
+    json_name = "device_token",
+    (gnostic.openapi.v3.property) = {
+      description: "信任设备令牌"
+    }
+  ];
+  // 令牌绑定到的 DPoP 公钥指纹（请求未带 dpop_jkt 时为空）。
+  optional string dpop_jkt = 10 [
+    json_name = "dpop_jkt",
+    (gnostic.openapi.v3.property) = {
+      description: "DPoP 公钥指纹(JWK thumbprint)"
+    }
+  ];
+  // 令牌绑定到的 mTLS 证书指纹（未绑定时为空）。
+  optional string mtls_x5t_s256 = 11 [
+    json_name = "mtls_x5t_s256",
+    (gnostic.openapi.v3.property) = {
+      description: "mTLS 客户端证书指纹(x5t#S256)"
+    }
+  ];
+}
+
+// 用户登出 - 请求
+message LogoutRequest {
+  int64 user_id = 1 [
+    json_name = "userId",
+    (gnostic.openapi.v3.property) = {
+      description: "用户ID"
+    }
+  ]; // 用户ID
+
+  ClientType client_type = 2 [
+    json_name = "clientType",
+    (gnostic.openapi.v3.property) = {
+      description: "客户端类型"
+    }
+  ]; // 客户端类型
+}
+
+// 验证令牌 - 请求
+message ValidateTokenRequest {
+  string token = 1 [
+    json_name = "token",
+    (gnostic.openapi.v3.property) = {
+      description: "令牌"
+    }
+  ]; // 令牌
+
+  ClientType client_type = 2 [
+    json_name = "clientType",
+    (gnostic.openapi.v3.property) = {
+      description: "客户端类型"
+    }
+  ]; // 客户端类型
+
+  TokenCategory token_category = 3 [
+    json_name = "tokenCategory",
+    (gnostic.openapi.v3.property) = {
+      description: "期望验证的令牌类别：ACCESS=访问令牌，REFRESH=刷新令牌。若未指定，服务端可尝试根据 token 推断处理方式。"
+    }
+  ];
+
+  optional int64 user_id = 4 [
+    json_name = "userId",
+    (gnostic.openapi.v3.property) = {
+      description: "用户ID"
+    }
+  ]; // 用户ID
+
+  optional bool skip_redis = 5 [
+    json_name = "skipRedis",
+    (gnostic.openapi.v3.property) = {
+      description: "可选：为 true 时跳过 Redis 在库校验；默认 false（进行 Redis 校验）"
+    }
+  ];
+
+  optional bool skip_blacklist = 6 [
+    json_name = "skipBlacklist",
+    (gnostic.openapi.v3.property) = {
+      description: "可选：为 true 时跳过黑名单校验；默认 false（进行黑名单校验）"
+    }
+  ];
+  // 待校验的 DPoP 证明 JWT（RFC 9449 §4.3）。令牌绑定 cnf.jkt 时必填。
+  optional string dpop_proof = 8 [
+    json_name = "dpop_proof",
+    (gnostic.openapi.v3.property) = {
+      description: "DPoP 证明 JWT"
+    }
+  ];
+
+  // DPoP 证明绑定的请求方法与 URI（校验 htm/htu 用）。
+  optional string dpop_htm = 9 [
+    json_name = "dpop_htm",
+    (gnostic.openapi.v3.property) = {
+      description: "DPoP 证明绑定的 HTTP 方法"
+    }
+  ];
+  optional string dpop_htu = 10 [
+    json_name = "dpop_htu",
+    (gnostic.openapi.v3.property) = {
+      description: "DPoP 证明绑定的 HTTP URI"
+    }
+  ];
+  // 请求携带的 mTLS 客户端证书指纹（x5t#S256），令牌绑定 mTLS 时必填。
+  optional string mtls_x5t_s256 = 11 [
+    json_name = "mtls_x5t_s256",
+    (gnostic.openapi.v3.property) = {
+      description: "mTLS 客户端证书指纹(x5t#S256)"
+    }
+  ];
+}
+
+// 验证令牌 - 回应
+// 验证 Scoped 管理 API 令牌 - 请求
+message ValidateApiTokenRequest {
+  string token = 1 [
+    json_name = "token",
+    (gnostic.openapi.v3.property) = {
+      description: "at_ 前缀明文令牌"
+    }
+  ]; // at_ 前缀明文令牌
+}
+
+// 验证 Scoped 管理 API 令牌 - 回应（valid=false 时 payload/scopes 为空）
+message ValidateApiTokenResponse {
+  bool valid = 1 [
+    json_name = "valid",
+    (gnostic.openapi.v3.property) = {
+      description: "令牌是否有效"
+    }
+  ]; // 令牌是否有效
+  // 鉴权用的用户载体（tenant/username 标识令牌归属；userId=0 表示机器身份）
+  optional UserTokenPayload payload = 2 [
+    json_name = "payload",
+    (gnostic.openapi.v3.property) = {
+      description: "令牌载体"
+    }
+  ]; // 令牌载体
+  // 授权 scope 集合（权限码）：请求 API 的权限码命中集合即放行
+  repeated string scopes = 3 [
+    json_name = "scopes",
+    (gnostic.openapi.v3.property) = {
+      description: "授权 scope 集合（权限码）"
+    }
+  ]; // 授权 scope 集合
+}
+
+message ValidateTokenResponse {
+  optional UserTokenPayload payload = 1 [
+    json_name = "payload",
+    (gnostic.openapi.v3.property) = {
+      description: "用户令牌载体"
+    }
+  ]; // 用户令牌载体
+
+  bool is_valid = 2 [
+    json_name = "isValid",
+    (gnostic.openapi.v3.property) = {
+      description: "令牌是否有效"
+    }
+  ]; // 令牌是否有效
+
+  bool is_blocked = 3 [
+    json_name = "isBlocked",
+    (gnostic.openapi.v3.property) = {
+      description: "令牌是否被阻塞/列入黑名单"
+    }
+  ]; // 令牌是否被阻塞/列入黑名单
+}
+
+message RegisterUserRequest {
+  string username = 1 [
+    json_name = "username",
+    (gnostic.openapi.v3.property) = {
+      description: "用户名"
+    }
+  ]; // 用户名
+
+  string password = 2 [
+    json_name = "password",
+    (gnostic.openapi.v3.property) = {
+      description: "登入密码"
+    }
+  ]; // 登入密码
+
+  string tenant_code = 3 [
+    json_name = "tenantCode",
+    (gnostic.openapi.v3.property) = {
+      description: "租户代码"
+    }
+  ]; // 租户代码
+
+  optional string email = 4 [
+    json_name = "email",
+    (gnostic.openapi.v3.property) = {
+      description: "电子邮件地址"
+    }
+  ]; // 电子邮件地址
+
+  optional ClientType client_type = 5 [
+    json_name = "client_type",
+    (gnostic.openapi.v3.property) = {
+      description: "客户端类型"
+    }
+  ]; // 客户端类型
+}
+message RegisterUserResponse {
+  int64 user_id = 1 [
+    json_name = "userId",
+    (gnostic.openapi.v3.property) = {
+      description: "用户ID"
+    }
+  ];
+}
+
+// 发送验证码请求(注册/找回密码共用)
+message SendVerificationCodeRequest {
+  // 邮箱地址
+  string email = 1 [
+    json_name = "email",
+    (gnostic.openapi.v3.property) = {description: "邮箱地址"}
+  ];
+
+  // 租户代码(可选,多租户模式下用于定位租户)
+  optional string tenant_code = 2 [
+    json_name = "tenantCode",
+    (gnostic.openapi.v3.property) = {description: "租户代码"}
+  ];
+}
+
+// 凭验证码自助注册请求
+message RegisterByCodeRequest {
+  // 邮箱地址
+  string email = 1 [
+    json_name = "email",
+    (gnostic.openapi.v3.property) = {description: "邮箱地址"}
+  ];
+
+  // 邮箱验证码
+  string code = 2 [
+    json_name = "code",
+    (gnostic.openapi.v3.property) = {description: "邮箱验证码"}
+  ];
+
+  // 登录密码(明文,服务端哈希存储)
+  string password = 3 [
+    json_name = "password",
+    (gnostic.openapi.v3.property) = {description: "登录密码"}
+  ];
+
+  // 用户名(可选,缺省用邮箱前缀)
+  optional string username = 4 [
+    json_name = "username",
+    (gnostic.openapi.v3.property) = {description: "用户名"}
+  ];
+
+  // 租户代码(可选)
+  optional string tenant_code = 5 [
+    json_name = "tenantCode",
+    (gnostic.openapi.v3.property) = {description: "租户代码"}
+  ];
+}
+
+// 凭验证码重置密码请求
+message ResetPasswordByCodeRequest {
+  // 邮箱地址
+  string email = 1 [
+    json_name = "email",
+    (gnostic.openapi.v3.property) = {description: "邮箱地址"}
+  ];
+
+  // 邮箱验证码
+  string code = 2 [
+    json_name = "code",
+    (gnostic.openapi.v3.property) = {description: "邮箱验证码"}
+  ];
+
+  // 新密码(明文)
+  string new_password = 3 [
+    json_name = "newPassword",
+    (gnostic.openapi.v3.property) = {description: "新密码"}
+  ];
+
+  // 租户代码(可选)
+  optional string tenant_code = 4 [
+    json_name = "tenantCode",
+    (gnostic.openapi.v3.property) = {description: "租户代码"}
+  ];
+}
+
+// 发送邮箱换绑验证码请求
+message SendEmailBindCodeRequest {
+  // 新邮箱地址
+  string email = 1 [
+    json_name = "email",
+    (gnostic.openapi.v3.property) = {description: "新邮箱地址"}
+  ];
+}
+
+// 发送成员邀请邮件请求
+message SendInvitationMailRequest {
+  // 受邀人邮箱
+  string email = 1 [
+    json_name = "email",
+    (gnostic.openapi.v3.property) = {description: "受邀人邮箱"}
+  ];
+  // 邀请人展示名
+  string inviter_name = 2 [
+    json_name = "inviterName",
+    (gnostic.openapi.v3.property) = {description: "邀请人展示名"}
+  ];
+  // 接受邀请的完整链接
+  string invite_url = 3 [
+    json_name = "inviteUrl",
+    (gnostic.openapi.v3.property) = {description: "接受邀请的完整链接"}
+  ];
+}
+
+// 确认邮箱换绑请求
+message ConfirmEmailBindRequest {
+  // 新邮箱地址
+  string email = 1 [
+    json_name = "email",
+    (gnostic.openapi.v3.property) = {description: "新邮箱地址"}
+  ];
+
+  // 邮箱验证码
+  string code = 2 [
+    json_name = "code",
+    (gnostic.openapi.v3.property) = {description: "邮箱验证码"}
+  ];
+}
+
+// 获取当前用户身份信息 - 响应
+message WhoAmIResponse {
+  int64 user_id = 1 [
+    json_name = "uid",
+    (gnostic.openapi.v3.property) = {
+      description: "用户ID"
+    }
+  ]; // 用户ID
+
+  string username = 2 [
+    json_name = "username",
+    (gnostic.openapi.v3.property) = {
+      description: "当前用户的用户名"
+    }
+  ]; // 当前用户的用户名
+}
+
+message GetAccessTokensRequest {
+  int64 user_id = 1 [
+    json_name = "userId",
+    (gnostic.openapi.v3.property) = {
+      description: "用户ID"
+    }
+  ]; // 用户ID
+
+  ClientType client_type = 2 [
+    json_name = "clientType",
+    (gnostic.openapi.v3.property) = {
+      description: "客户端类型"
+    }
+  ]; // 客户端类型
+}
+message GetAccessTokensResponse {
+  repeated string access_tokens = 1 [
+    json_name = "accessTokens",
+    (gnostic.openapi.v3.property) = {
+      description: "访问令牌列表"
+    }
+  ]; // 访问令牌列表
+}
+
+
+// 将指定令牌加入黑名单 / 拉黑（支持通过明文 token 或 token_id）
+message BlockTokenRequest {
+  int64 user_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    json_name = "userId",
+    (gnostic.openapi.v3.property) = {
+      description: "用户ID"
+    }
+  ]; // 用户ID
+
+  ClientType client_type = 2 [
+    json_name = "clientType",
+    (gnostic.openapi.v3.property) = {
+      description: "客户端类型"
+    }
+  ];
+
+  oneof target {
+    string token = 10;    // 原始 token（服务端应立即哈希并只保存哈希）
+    string jti = 11; // 推荐：token_id（哈希或 DB id）
+  }
+
+  string reason = 20 [
+    json_name = "reason",
+    (gnostic.openapi.v3.property) = {
+      description: "拉黑原因"
+    }
+  ]; // 拉黑原因
+
+  optional google.protobuf.Duration duration = 30 [
+    json_name = "duration",
+    (gnostic.openapi.v3.property) = {
+      description: "黑名单保留时长（可选，默认永久）"
+    }
+  ]; // 黑名单保留时长（可选，默认永久）
+}
+
+message UnblockTokenRequest {
+  int64 user_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    json_name = "userId",
+    (gnostic.openapi.v3.property) = {
+      description: "用户ID"
+    }
+  ]; // 用户ID
+
+  ClientType client_type = 2 [
+    json_name = "clientType",
+    (gnostic.openapi.v3.property) = {
+      description: "客户端类型"
+    }
+  ];
+
+  oneof target {
+    string token = 10; // 原始 token（服务端一般按哈希匹配）
+    string jti = 11;   // token id / 标识
+  }
+}
+
+message BlockTokenResponse {
+  google.protobuf.Timestamp blocked_until = 1 [
+    json_name = "blockedUntil",
+    (gnostic.openapi.v3.property) = {
+      description: "返回黑名单保留到期时间（可选）"
+    }
+  ]; // 返回黑名单保留到期时间（可选）
+}
+
+// 管理端按 id 撤销（仅管理员/系统）
+message RevokeTokenByIdRequest {
+  string jti = 1 [(google.api.field_behavior) = REQUIRED];
+
+  optional ClientType client_type = 2 [
+    json_name = "clientType",
+    (gnostic.openapi.v3.property) = {
+      description: "可选：目标令牌所属的客户端类型（当 jti 非全局唯一时必须提供）"
+    }
+  ]; // 目标令牌所属的客户端类型
+
+  string reason = 3 [
+    json_name = "reason",
+    (gnostic.openapi.v3.property) = {
+      description: "撤销原因"
+    }
+  ]; // 撤销原因
+
+  optional int64 user_id = 4 [
+    json_name = "userId",
+    (gnostic.openapi.v3.property) = {
+      description: "可选：关联的用户ID，便于高效定位要撤销的令牌（向后兼容）"
+    }
+  ]; // 关联用户ID（可选）
+}
+
+// 发送 OTP 登录验证码 - 请求（account=邮箱或手机号）
+message SendLoginOtpCodeRequest {
+  string account = 1;
+}
+
+// OTP 登录 - 请求（复用 LoginRequest 的客户端上下文字段）
+message LoginByOtpRequest {
+  // 邮箱或手机号（与发码时一致）
+  string account = 1;
+  // 验证码
+  string code = 2;
+  // 客户端上下文（与 LoginRequest 同义）
+  ClientType client_type = 3;
+  string client_id = 4;
+  string device_id = 5;
+  // 信任设备令牌（命中即跳过 MFA 挑战）
+  string device_token = 6;
+  // DPoP 公钥指纹（非空则令牌绑定到该公钥）
+  string dpop_jkt = 7;
+  string mtls_x5ts256 = 8;
+}
+
+// Passkey 优先登录 - 答复（publicKey assertion options JSON）
+message StartPasskeyLoginResponse {
+  string operation_id = 1 [json_name = "operationId"];
+  // WebAuthn assertion options（PublicKeyCredentialRequestOptions JSON）
+  string options_json = 2 [json_name = "optionsJson"];
+}
+
+// 完成 Passkey 登录 - 请求（浏览器 navigator.credentials.get() 原始响应 JSON）
+message CompletePasskeyLoginRequest {
+  string operation_id = 1 [json_name = "operationId"];
+  // 浏览器 assertion 响应（PublicKeyCredentialJSON 文本）
+  string response_json = 2 [json_name = "responseJson"];
+  // 客户端上下文（与 LoginRequest 同义）
+  ClientType client_type = 3;
+  string client_id = 4;
+  string device_id = 5;
+  string device_token = 6;
+  string dpop_jkt = 7;
+  string mtls_x5ts256 = 8;
+}
+
+// 用户模拟登录请求（管理员排障；操作者身份取认证上下文）
+message ImpersonateUserRequest {
+  // 目标用户 ID
+  int64 user_id = 1 [json_name = "userId"];
+  // 模拟原因（审计记录用）
+  string reason = 2;
+}

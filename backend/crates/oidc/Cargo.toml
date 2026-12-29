@@ -1,0 +1,22 @@
+[package]
+name = "oidc"
+description = "The OIDC provider library of the IAM core (the reference's pkg/oidc): discovery documents, JWKS, the RS256 token issuer, the PKCE verifier grammar, and the bundled development signing key. Protocol-orchestration lives in the core service; this crate stays deployment-free."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+base64 = "0.22"
+sha2 = { workspace = true }
+rsa = { workspace = true }
+pkcs8 = { workspace = true }
+pkcs1 = { workspace = true }
+rand = "0.8"

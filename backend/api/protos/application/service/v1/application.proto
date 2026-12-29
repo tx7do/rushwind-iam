@@ -1,0 +1,254 @@
+syntax = "proto3";
+
+package application.service.v1;
+
+import "gnostic/openapi/v3/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+import "pagination/v1/pagination.proto";
+
+// 接入应用服务(OIDC client 注册表)
+service ApplicationService {
+  // 查询接入应用列表
+  rpc List (pagination.PagingRequest) returns (ListApplicationResponse) {}
+
+  // 统计接入应用数量
+  rpc Count (pagination.PagingRequest) returns (CountApplicationResponse) {}
+
+  // 查询接入应用详情
+  rpc Get (GetApplicationRequest) returns (Application) {}
+
+  // 创建接入应用
+  rpc Create (CreateApplicationRequest) returns (CreateApplicationResponse) {}
+
+  // 更新接入应用
+  rpc Update (UpdateApplicationRequest) returns (google.protobuf.Empty) {}
+
+  // 删除接入应用
+  rpc Delete (DeleteApplicationRequest) returns (google.protobuf.Empty) {}
+
+  // 重置客户端密钥(旧密钥立即失效;明文仅本次响应返回一次)
+  rpc ResetClientSecret (ResetClientSecretRequest) returns (ResetClientSecretResponse) {}
+  // 调试:服务端模拟一次授权码流程（建码 → 兑令牌 → userinfo → 解 id_token claims）。
+  // 走与 HTTP 协议端点完全相同的 OidcService 协议函数;客户端用传入的密钥明文
+  // 做真实认证（服务端只存 sha256 hash,明文仅本次请求使用,不落日志）。
+  rpc DebugOidcFlow (DebugOidcFlowRequest) returns (DebugOidcFlowResponse) {}
+}
+
+// 接入应用：第三方系统接入 IAM 单点登录的 OIDC client 注册记录。
+message Application {
+  optional int64 id = 1 [
+    json_name = "id",
+    (gnostic.openapi.v3.property) = {description: "应用ID"}
+  ];  // 应用ID
+
+  optional int64 tenant_id = 2 [
+    json_name = "tenantId",
+    (gnostic.openapi.v3.property) = {description: "归属租户ID（0=平台级）"}
+  ];  // 归属租户ID
+  optional string tenant_name = 3 [
+    json_name = "tenantName",
+    (gnostic.openapi.v3.property) = {description: "租户名称"}
+  ];  // 租户名称
+
+  optional string name = 4 [
+    json_name = "name",
+    (gnostic.openapi.v3.property) = {description: "应用名称"}
+  ];  // 应用名称
+
+  optional string client_id = 5 [
+    json_name = "clientId",
+    (gnostic.openapi.v3.property) = {description: "客户端ID（签发后不可改）"}
+  ];  // client_id
+
+  // 注意：client_secret 哈希存储，不随 Get 返回；重置走 ResetClientSecret。
+  optional bool has_client_secret = 6 [
+    json_name = "hasClientSecret",
+    (gnostic.openapi.v3.property) = {description: "是否已配置客户端密钥"}
+  ];  // 是否已配置密钥
+
+  repeated string redirect_uris = 7 [
+    json_name = "redirectUris",
+    (gnostic.openapi.v3.property) = {description: "授权回调地址白名单（精确匹配）"}
+  ];  // 回调地址白名单
+
+  repeated string grant_types = 8 [
+    json_name = "grantTypes",
+    (gnostic.openapi.v3.property) = {description: "授权类型白名单"}
+  ];  // 授权类型白名单
+
+  repeated string scopes = 9 [
+    json_name = "scopes",
+    (gnostic.openapi.v3.property) = {description: "可申请的 scope 白名单"}
+  ];  // scope 白名单
+
+  optional string logo_url = 10 [
+    json_name = "logoUrl",
+    (gnostic.openapi.v3.property) = {description: "应用Logo"}
+  ];  // Logo
+
+  optional string description = 11 [
+    json_name = "description",
+    (gnostic.openapi.v3.property) = {description: "应用描述"}
+  ];  // 描述
+
+  optional string status = 12 [
+    json_name = "status",
+    (gnostic.openapi.v3.property) = {description: "状态（ON/OFF）"}
+  ];  // 状态
+
+  optional string custom_claims_json = 15 [
+    json_name = "customClaimsJson",
+    (gnostic.openapi.v3.property) = {description: "自定义 claims 注入(JSON object 文本;键值对并入该应用的 id_token/access_token,协议保留键不覆盖)"}
+  ];  // 自定义 claims
+
+  optional string saml_config_json = 16 [
+    json_name = "samlConfigJson",
+    (gnostic.openapi.v3.property) = {description: "SAML SP 配置(JSON object 文本;spEntityId/acsUrl/nameIdFormat;本系统作为 SAML IdP 对该 SP 签发断言)"}
+  ];  // SAML SP 配置
+
+  optional string backchannel_logout_uri = 14 [
+    json_name = "backchannelLogoutUri",
+    (gnostic.openapi.v3.property) = {description: "Back-Channel Logout 通知地址（用户登出时服务端向此地址 POST logout_token）"}
+  ];  // 登出通知地址
+
+  optional string frontchannel_logout_uri = 17 [
+    json_name = "frontchannelLogoutUri",
+    (gnostic.openapi.v3.property) = {description: "Front-Channel Logout 地址（会话登出时经浏览器 iframe 通知 RP；OIDC Front-Channel Logout 1.0）"}
+  ];  // 登出通知地址（front-channel）
+
+  optional string remark = 13 [
+    json_name = "remark",
+    (gnostic.openapi.v3.property) = {description: "备注"}
+  ];  // 备注
+
+  optional int64 created_by = 100 [json_name = "createdBy", (gnostic.openapi.v3.property) = {description: "创建者ID"}]; // 创建者ID
+  optional int64 updated_by = 101 [json_name = "updatedBy", (gnostic.openapi.v3.property) = {description: "更新者ID"}]; // 更新者ID
+
+  optional google.protobuf.Timestamp created_at = 200 [json_name = "createdAt", (gnostic.openapi.v3.property) = {description: "创建时间"}]; // 创建时间
+  optional google.protobuf.Timestamp updated_at = 201 [json_name = "updatedAt", (gnostic.openapi.v3.property) = {description: "更新时间"}]; // 更新时间
+  optional google.protobuf.Timestamp deleted_at = 202 [json_name = "deletedAt", (gnostic.openapi.v3.property) = {description: "删除时间"}]; // 删除时间
+}
+
+// 获取接入应用列表 - 答复
+message ListApplicationResponse {
+  repeated Application items = 1;
+  int64 total = 2;
+}
+
+// 获取接入应用 - 请求
+message GetApplicationRequest {
+  oneof query_by {
+    int64 id = 1 [json_name = "id"];  // 应用ID
+    string client_id = 2 [json_name = "clientId"];  // 客户端ID
+  }
+
+  optional google.protobuf.FieldMask view_mask = 100 [
+    json_name = "viewMask",
+    (gnostic.openapi.v3.property) = {description: "视图字段过滤器"}
+  ];  // 视图字段过滤器
+}
+
+// 创建接入应用 - 请求
+message CreateApplicationRequest {
+  Application data = 1;
+}
+// 创建接入应用 - 答复（client_secret 明文仅本次返回一次）
+message CreateApplicationResponse {
+  Application data = 1;
+  string client_secret = 2 [
+    json_name = "clientSecret",
+    (gnostic.openapi.v3.property) = {description: "客户端密钥明文（仅本次返回，请立即保存）"}
+  ];  // 密钥明文
+}
+
+// 更新接入应用 - 请求
+message UpdateApplicationRequest {
+  int64 id = 1;
+
+  Application data = 2;
+
+  google.protobuf.FieldMask update_mask = 3 [
+    json_name = "updateMask",
+    (gnostic.openapi.v3.property) = {description: "要更新的字段列表"}
+  ];  // 要更新的字段列表
+
+  optional bool allow_missing = 4 [
+    json_name = "allowMissing",
+    (gnostic.openapi.v3.property) = {description: "资源不存在则新增"}
+  ];  // 资源不存在则新增
+}
+
+// 删除接入应用 - 请求
+message DeleteApplicationRequest {
+  int64 id = 1;
+}
+
+// 重置客户端密钥 - 请求
+message ResetClientSecretRequest {
+  int64 id = 1;
+}
+// 重置客户端密钥 - 答复
+message ResetClientSecretResponse {
+  string client_secret = 1 [
+    json_name = "clientSecret",
+    (gnostic.openapi.v3.property) = {description: "新客户端密钥明文（仅本次返回，请立即保存）"}
+  ];  // 新密钥明文
+}
+
+// 统计接入应用数量 - 答复
+message CountApplicationResponse {
+  int64 count = 1;
+}
+
+// 调试授权码流程 - 请求
+message DebugOidcFlowRequest {
+  int64 id = 1 [
+    json_name = "id",
+    (gnostic.openapi.v3.property) = {description: "应用 ID"}
+  ];  // 应用 ID
+  string client_secret = 2 [
+    json_name = "clientSecret",
+    (gnostic.openapi.v3.property) = {description: "客户端密钥明文（仅本次校验使用；服务端只存 hash）"}
+  ];  // 客户端密钥明文
+  string scope = 3 [
+    json_name = "scope",
+    (gnostic.openapi.v3.property) = {description: "授权 scope（空 = 应用白名单全量）"}
+  ];  // 授权 scope
+  string nonce = 4 [
+    json_name = "nonce",
+    (gnostic.openapi.v3.property) = {description: "透传进 id_token 的 nonce"}
+  ];  // nonce
+}
+
+// 调试流程单步结果
+message DebugFlowStep {
+  string step = 1 [
+    json_name = "step",
+    (gnostic.openapi.v3.property) = {description: "步骤名：issue_code / token / userinfo / id_token_claims"}
+  ];  // 步骤名
+  bool ok = 2 [json_name = "ok"];  // 是否成功
+  int64 latency_ms = 3 [json_name = "latencyMs"];  // 耗时
+  string summary = 4 [
+    json_name = "summary",
+    (gnostic.openapi.v3.property) = {description: "人读摘要"}
+  ];  // 摘要
+  string data_json = 5 [
+    json_name = "dataJson",
+    (gnostic.openapi.v3.property) = {description: "结构化数据（JSON 文本；令牌值已脱敏）"}
+  ];  // 结构化数据
+  string error_code = 6 [
+    json_name = "errorCode",
+    (gnostic.openapi.v3.property) = {description: "失败时的 OIDC 协议错误码（如 invalid_client）"}
+  ];  // 协议错误码
+}
+
+// 调试授权码流程 - 答复
+message DebugOidcFlowResponse {
+  string client_id = 1 [json_name = "clientId"];  // 应用 client_id
+  string redirect_uri = 2 [json_name = "redirectUri"];  // 本次使用的回调地址
+  string scope = 3 [json_name = "scope"];  // 本次请求的 scope
+  repeated DebugFlowStep steps = 4 [json_name = "steps"];  // 逐步结果
+}

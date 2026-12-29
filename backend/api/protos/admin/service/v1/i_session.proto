@@ -1,0 +1,221 @@
+syntax = "proto3";
+
+package admin.service.v1;
+
+import "gnostic/openapi/v3/annotations.proto";
+import "google/api/annotations.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+
+// 会话管理服务(设备可见性:用户自助 + 管理员代管)。
+//
+// 会话事实源是 core 的 Redis(OIDC 浏览器会话),admin 经 gRPC 代理。
+// 踢出会话会同时失效该会话签发的全部 refresh token 并 back-channel 通知
+// 已授权应用——不是只删一条 Redis key。
+service SessionService {
+  // 我的登录设备(最近活跃在前)
+  rpc ListMySessions (google.protobuf.Empty) returns (ListSessionsResponse) {
+    option (google.api.http) = {
+      get: "/admin/v1/sessions"
+    };
+  }
+
+  // 踢出指定会话(自己的)
+  rpc RevokeMySession (RevokeSessionRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/admin/v1/sessions/{id}"
+    };
+  }
+
+  // 踢出我的其他全部会话(保留当前这台)
+  rpc RevokeOtherSessions (google.protobuf.Empty) returns (RevokeSessionsResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/sessions/revoke-others"
+      body: "*"
+    };
+  }
+
+  // 全量在线会话(管理面"在线会话监控",平台管理员专属;按最后活跃倒序,上限 500)
+  rpc ListAllSessions (google.protobuf.Empty) returns (ListSessionsResponse) {
+    option (google.api.http) = {
+      get: "/admin/v1/sessions:all"
+    };
+  }
+
+  // 强制下线任一会话(平台管理员;走 core RevokeOidcSession,连带 refresh 失效 + back-channel 通知)
+  rpc RevokeAnySession (RevokeAnySessionRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/admin/v1/sessions/{session_id}/revoke"
+      body: "*"
+    };
+  }
+
+  // 某用户的会话(管理员代管)
+  rpc ListUserSessions (ListUserSessionsRequest) returns (ListSessionsResponse) {
+    option (google.api.http) = {
+      get: "/admin/v1/users/{id}/sessions"
+    };
+  }
+
+  // 踢出某用户的全部会话(管理员代管,含强制下线)
+  rpc RevokeUserSessions (RevokeUserSessionsRequest) returns (RevokeSessionsResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/users/{id}/sessions/revoke"
+      body: "*"
+    };
+  }
+
+  // ── 信任设备(MFA 记住本设备;事实源 core Redis,这里代理) ──
+
+  // 我的信任设备
+  rpc ListMyTrustedDevices (google.protobuf.Empty) returns (ListTrustedDevicesResponse) {
+    option (google.api.http) = {
+      get: "/admin/v1/trusted-devices"
+    };
+  }
+
+  // 撤销我的一台信任设备(下次该设备登录重新走 MFA 挑战)
+  rpc RevokeMyTrustedDevice (RevokeMyTrustedDeviceRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/admin/v1/trusted-devices/{token}"
+    };
+  }
+
+  // 撤销我的全部信任设备
+  rpc RevokeAllMyTrustedDevices (google.protobuf.Empty) returns (RevokeTrustedDevicesResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/trusted-devices/revoke-all"
+      body: "*"
+    };
+  }
+
+  // 某用户的信任设备(管理员代管)
+  rpc ListUserTrustedDevices (ListUserTrustedDevicesRequest) returns (ListTrustedDevicesResponse) {
+    option (google.api.http) = {
+      get: "/admin/v1/users/{id}/trusted-devices"
+    };
+  }
+
+  // 撤销某用户的全部信任设备(管理员代管;下次登录全部重新走 MFA)
+  rpc RevokeUserTrustedDevices (RevokeUserTrustedDevicesRequest) returns (RevokeTrustedDevicesResponse) {
+    option (google.api.http) = {
+      post: "/admin/v1/users/{id}/trusted-devices/revoke"
+      body: "*"
+    };
+  }
+
+  // 我的已授权应用(OIDC consent)
+  rpc ListMyConsents (google.protobuf.Empty) returns (ListConsentsResponse) {
+    option (google.api.http) = {
+      get: "/admin/v1/consents"
+    };
+  }
+
+  // 撤销我的某应用授权(下次授权重新询问)
+  rpc RevokeMyConsent (RevokeConsentRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/admin/v1/consents/{id}"
+    };
+  }
+}
+
+// 会话条目
+message Session {
+  string session_id = 1 [json_name = "sessionId"];
+  // 会话归属用户 ID(全局监控页强制下线定位用)
+  int64 user_id = 11 [json_name = "userId"];
+  string username = 2 [json_name = "username"];
+  string user_agent = 3 [json_name = "userAgent"];
+  string ip = 4 [json_name = "ip"];
+  string auth_method = 5 [json_name = "authMethod"];
+  // 该会话授权过的接入应用 client_id 列表
+  repeated string client_ids = 6 [json_name = "clientIds"];
+  google.protobuf.Timestamp created_at = 7 [json_name = "createdAt"];
+  google.protobuf.Timestamp last_seen = 8 [json_name = "lastSeen"];
+  // 是否为发起本次请求的会话(前端标"当前设备")
+  bool current = 9 [json_name = "current"];
+  // 由 IP 解析出的地理位置，仅作展示；无法解析时为空
+  string location = 10 [json_name = "location"];
+}
+
+message ListSessionsResponse {
+  repeated Session items = 1 [json_name = "items"];
+}
+
+message RevokeAnySessionRequest {
+  // 会话 ID
+  string session_id = 1 [json_name = "sessionId"];
+  // 会话归属用户 ID
+  int64 user_id = 2 [json_name = "userId"];
+}
+
+message RevokeSessionRequest {
+  string id = 1 [json_name = "id"];
+}
+
+message RevokeSessionsResponse {
+  int32 revoked = 1 [json_name = "revoked"];
+}
+
+message ListUserSessionsRequest {
+  int64 id = 1 [json_name = "id"];
+}
+
+message RevokeUserSessionsRequest {
+  int64 id = 1 [json_name = "id"];
+  // 保留该会话(可选;为空则全踢)
+  string keep_session_id = 2 [json_name = "keepSessionId"];
+}
+
+// 已授权应用条目
+message Consent {
+  string client_id = 1 [json_name = "clientId"];
+  string client_name = 2 [json_name = "clientName"];
+  string scope = 3 [json_name = "scope"];
+  google.protobuf.Timestamp granted_at = 4 [json_name = "grantedAt"];
+}
+
+message ListConsentsResponse {
+  repeated Consent items = 1 [json_name = "items"];
+}
+
+message RevokeConsentRequest {
+  // 路径参数，即 client_id
+  string id = 1 [json_name = "id"];
+}
+
+// 信任设备条目(MFA 记住本设备)
+message TrustedDevice {
+  string token = 1 [json_name = "token"];
+  // 展示用前 8 位(完整 token 已在上面,前端展示请打码)
+  string token_prefix = 2 [json_name = "tokenPrefix"];
+  string device_id = 3 [json_name = "deviceId"];
+  string ip = 4 [json_name = "ip"];
+  google.protobuf.Timestamp issued_at = 5 [json_name = "issuedAt"];
+  google.protobuf.Timestamp expires_at = 6 [json_name = "expiresAt"];
+  google.protobuf.Timestamp last_used_at = 7 [json_name = "lastUsedAt"];
+}
+
+message ListTrustedDevicesResponse {
+  repeated TrustedDevice items = 1 [json_name = "items"];
+}
+
+message RevokeMyTrustedDeviceRequest {
+  // 路径参数,即完整设备令牌
+  string token = 1 [json_name = "token"];
+}
+
+message RevokeTrustedDevicesResponse {
+  int32 revoked = 1 [json_name = "revoked"];
+}
+
+message ListUserTrustedDevicesRequest {
+  // 路径参数,用户ID
+  int64 id = 1 [json_name = "id"];
+}
+
+message RevokeUserTrustedDevicesRequest {
+  // 路径参数,用户ID
+  int64 id = 1 [json_name = "id"];
+}

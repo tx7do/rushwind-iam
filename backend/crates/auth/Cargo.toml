@@ -1,0 +1,21 @@
+[package]
+name = "auth"
+description = "The auth gate for the protected subtree of the IAM admin BFF: credential verification, the server-side session checks, and the claim-bag injection, rendering the four-field status envelope on failure."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+proto = { path = "../proto" }
+async-trait = { workspace = true }
+rushwind-authn = { git = "https://github.com/tx7do/rushwind", rev = "3f14461e5745801fb48c4c6b9901539f10eddaa8" }
+rushwind-authn-gate = { git = "https://github.com/tx7do/rushwind", rev = "3f14461e5745801fb48c4c6b9901539f10eddaa8" }
+rushwind-http-binding = { git = "https://github.com/tx7do/rushwind", rev = "3f14461e5745801fb48c4c6b9901539f10eddaa8" }
+axum = { version = "0.8", default-features = false, features = ["matched-path"] }
+base64 = "0.22"
+serde_json = { workspace = true }

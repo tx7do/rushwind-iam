@@ -1,0 +1,183 @@
+syntax = "proto3";
+
+package authentication.service.v1;
+
+import "google/protobuf/duration.proto";
+
+// 认证配置
+message AuthenticatorOption {
+  message Auth {
+    string method = 1; // signing method, e.g. HS256, HS384, HS512
+    string key = 2; // signing key
+
+    optional google.protobuf.Duration access_token_expires = 3; // access token expiration duration
+    optional google.protobuf.Duration refresh_token_expires = 4; // refresh token expiration duration
+
+    optional string aes_key = 5; // AES encryption key for plain text password encryption
+  }
+  Auth admin = 1; // admin client config
+  Auth client = 2; // client app config
+
+  // WebAuthn/Passkey 依赖方配置
+  WebAuthn webauthn = 3;
+
+  // 登录失败锁定策略
+  Lockout lockout = 4;
+
+  // 自适应风控策略（社区版评分型评估器）
+  RiskPolicy risk = 5;
+
+  // 事件钩子（Hook / Action）配置
+  Hooks hooks = 6;
+
+  // 协议面（OIDC / OAuth2）配置
+  Protocol protocol = 7;
+
+  // 会话 Cookie 配置（授权端点登录态）
+  Cookie cookie = 8;
+
+  // 全局凭据加密密钥（AES-256-GCM，用于 SMTP 密码等落库加密）
+  string encryption_key = 9;
+
+  // 身份联邦（SAML / OIDC 联邦）配置
+  Federation federation = 10;
+
+  // 通知投递配置
+  Notification notification = 11;
+
+  // JWT 签名密钥严格校验：true 时示例密钥（some_api_key）仍在生效将拒绝启动
+  bool strict_keys = 12;
+
+  // RADIUS 服务端（VPN/NAS/网络设备 PAP 接入）
+  Radius radius = 13;
+
+  // LDAP 服务端（存量系统目录接入：bind/search 只读面）
+  Ldap ldap = 14;
+}
+
+// LDAP 服务端配置（authenticator.yaml ldap 段）。
+message Ldap {
+  // 是否启用 LDAP 监听
+  bool enabled = 1;
+  // 监听地址（TCP；默认 :1389）
+  string listen = 2;
+  // 目录根 DN（如 dc=example,dc=com；用户条目挂 ou=users,<base_dn> 下）
+  string base_dn = 3;
+}
+
+// RADIUS 服务端配置（authenticator.yaml radius 段）。
+message Radius {
+  // 是否启用 RADIUS 监听
+  bool enabled = 1;
+  // 监听地址（UDP；默认 :1812）
+  string listen = 2;
+  // 共享密钥（与 NAS 侧一致；空=不启动）
+  string secret = 3;
+}
+
+// 事件钩子配置。
+// hooks_json 为 JSON 数组，每项是一条钩子（事件类型 → HTTP 端点）：
+//
+//   [
+//     {"name":"notify-user","event":"user.created","url":"https://hooks.example.com/iam","secret":"s3cret"},
+//     {"name":"audit-login","event":"login.failed","url":"https://hooks.example.com/login","timeout_ms":3000}
+//   ]
+//
+// 用 JSON 字符串承载是为了让钩子条目可任意增删而无需改 proto 字段；
+// 解析见 pkg/hook/config.go 的 LoadConfigs。
+message Hooks {
+  // 钩子配置 JSON 数组文本（空表示不注册任何钩子）
+  string hooks_json = 1;
+  // 全局开关（false 表示临时停用全部钩子；缺省 true）
+  bool enabled = 2;
+}
+
+// 自适应风控策略（社区版评分型评估器，见 pkg/risk/scoring.go）。
+// 关闭时等同 AllowAll：所有登录尝试恒放行、不要求增强认证。
+message RiskPolicy {
+  // 是否启用自适应风控
+  bool enabled = 1;
+  // 总分达到该值即要求增强认证（MFA）
+  uint32 threshold_mfa = 2;
+  // 总分达到该值即直接拒绝登录
+  uint32 threshold_deny = 3;
+  // 每次失败尝试的分值
+  uint32 fail_weight = 4;
+  // 失败项最多计多少次（封顶）
+  uint32 fail_cap = 5;
+  // 每个「额外来源 IP」的分值
+  uint32 distinct_ip_weight = 6;
+  // 陌生设备（UserAgent 变化）的分值
+  uint32 new_device_weight = 7;
+  // 陌生 IP 的分值
+  uint32 new_ip_weight = 8;
+  // 地理速达（impossible travel：观察窗口内来源国家变更）的分值
+  uint32 impossible_travel_weight = 9;
+  // 地理速达的观察窗口（分钟）：距上次成功登录超过该时长不判速达
+  uint32 impossible_travel_window_minutes = 10;
+}
+
+// 登录失败锁定策略（按账号 + IP 双维度计数）。
+message Lockout {
+  // 连续失败多少次后锁定，0 表示关闭锁定
+  uint32 max_failures = 1;
+  // 锁定持续时长
+  optional google.protobuf.Duration duration = 2;
+  // 失败计数窗口（超过窗口未再失败则重新计数）
+  optional google.protobuf.Duration window = 3;
+}
+
+// WebAuthn 依赖方（Relying Party）配置。
+// RP ID 必须是前端页面所在域名的可注册后缀，浏览器据此绑定凭据；
+// 换域名等于换 RP，已注册凭据全部失效。
+message WebAuthn {
+  string rp_id = 1; // 依赖方 ID，如 example.com
+  string rp_display_name = 2; // 展示给用户的依赖方名称
+  repeated string origins = 3; // 允许的 origin 白名单，如 https://example.com
+}
+
+// 协议面（OIDC / OAuth2）配置。
+message Protocol {
+  // OIDC issuer，生产用如 https://auth.example.com；缺省 http://localhost:7790
+  string issuer = 1;
+  // OIDC 签名私钥文件路径（PEM）；空表示用内置开发密钥（生产必须替换）
+  string signing_key_file = 2;
+  // 动态客户端注册（RFC 7591）初始访问令牌；空=开放注册（任何人可注册），
+  // 非空=POST /oauth2/v2/register 必须带 Bearer 且精确匹配。生产建议设置。
+  string dcr_initial_access_token = 3;
+  // 上一代签名私钥文件路径（PEM；密钥轮换过渡期：主密钥签发、新旧双验、
+  // JWKS 双条目输出；过渡期结束清空此配置即可）
+  string signing_key_prev_file = 4;
+  // 主签名密钥 kid；空 = iam-signing-key-1。轮换时新密钥配新 kid。
+  string signing_key_kid = 5;
+  // DPoP-Nonce 强制模式（RFC 9449 §5）：开启后资源端（admin BFF）要求
+  // DPoP 绑定令牌的每次使用携带服务端下发的一次性 nonce（Redis 存储，
+  // 多副本共享）；客户端首次缺失/重放收到 use_dpop_nonce 与新 nonce。
+  bool dpop_nonce_required = 6;
+}
+
+// 会话 Cookie 配置。
+message Cookie {
+  // 是否给 Cookie 打 Secure 标记（生产 HTTPS 必须 true；本地明文 HTTP 冒烟可 false）
+  bool secure = 1;
+}
+
+// 身份联邦（SAML / OIDC 联邦）配置。
+message Federation {
+  // 联邦回调基址（如 https://iam.example.com/admin/v1/federation/callback）
+  string callback_base = 1;
+  // 联邦用户默认角色 code 列表（逗号分隔），空则用 federation:user
+  string default_role_codes = 2;
+}
+
+// 通知投递配置。
+message Notification {
+  // 投递台账「超期」判定阈值（分钟）；0 表示用默认 15 分钟（下限 10）
+  uint32 delivery_stale_minutes = 1;
+  // Webhook 渠道是否允许向内网地址投递（关闭 SSRF 防线；默认 false）
+  bool allow_private_webhook = 2;
+}
+
+message AuthenticatorOptionWrapper {
+  AuthenticatorOption authenticator = 1;
+}
