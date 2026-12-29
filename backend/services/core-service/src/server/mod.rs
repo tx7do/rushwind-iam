@@ -34,7 +34,10 @@ use proto::proto::audit::service::v1::{
     permission_audit_log_service_server::PermissionAuditLogServiceServer,
 };
 use proto::proto::authentication::service::v1::authentication_service_server::AuthenticationServiceServer;
-use proto::proto::authentication::service::v1::mfa_service_server::MfaServiceServer;
+use proto::proto::authentication::service::v1::{
+    api_token_service_server::ApiTokenServiceServer,
+    login_policy_service_server::LoginPolicyServiceServer, mfa_service_server::MfaServiceServer,
+};
 use proto::proto::dict::service::v1::{
     dict_entry_service_server::DictEntryServiceServer,
     dict_type_service_server::DictTypeServiceServer,
@@ -53,6 +56,7 @@ use proto::proto::permission::service::v1::{
 use proto::proto::resource::service::v1::{
     api_service_server::ApiServiceServer, menu_service_server::MenuServiceServer,
 };
+use proto::proto::task::service::v1::task_service_server::TaskServiceServer;
 
 /// The domain gRPC registry. A service absent from the served list (or
 /// a method left to its generated default) answers Unimplemented — the
@@ -143,6 +147,21 @@ pub fn registry(state: Arc<AppState>) -> tonic::service::Routes {
         ))
         .add_service(RecycleBinServiceServer::new(
             crate::service::recycle_bin_service::RecycleBinService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(ApiTokenServiceServer::new(
+            crate::service::ops_services::ApiTokenService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(LoginPolicyServiceServer::new(
+            crate::service::ops_services::LoginPolicyService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(TaskServiceServer::new(
+            crate::service::ops_services::TaskService {
                 state: Arc::clone(&state),
             },
         ))

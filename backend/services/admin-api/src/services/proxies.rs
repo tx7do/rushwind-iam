@@ -18,6 +18,7 @@ use proto::proto::identity::service::v1 as identity_v1;
 use proto::proto::pagination;
 use proto::proto::permission::service::v1 as permission_v1;
 use proto::proto::resource::service::v1 as resource_v1;
+use proto::proto::task::service::v1 as task_v1;
 
 passthrough_proxy! {
     /// The pass-through proxy of `ApiAuditLogServiceHandlers`.
@@ -47,6 +48,25 @@ passthrough_proxy! {
             hand sync_apis(pbjson_types::Empty) -> pbjson_types::Empty => sync_apis,
             hand get_walk_route_data(pbjson_types::Empty)
                 -> resource_v1::ListApiResponse => walk_route_data,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `ApiTokenServiceHandlers`.
+    proto::gen_admin::services::ApiTokenServiceHandlers for ApiTokenProxy {
+        client: authentication_v1::api_token_service_client::ApiTokenServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass create(authentication_v1::CreateApiTokenRequest)
+                -> authentication_v1::CreateApiTokenResponse,
+            pass list(authentication_v1::ListApiTokensRequest)
+                -> authentication_v1::ListApiTokensResponse,
+            pass delete(authentication_v1::DeleteApiTokenRequest) -> pbjson_types::Empty,
+            pass update_status(authentication_v1::UpdateApiTokenStatusRequest)
+                -> pbjson_types::Empty,
         ]
     }
 }
@@ -146,6 +166,23 @@ passthrough_proxy! {
         methods: [
             pass list(pagination::PagingRequest) -> audit_v1::ListLoginAuditLogResponse,
             pass get(audit_v1::GetLoginAuditLogRequest) -> audit_v1::LoginAuditLog,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `LoginPolicyServiceHandlers`.
+    proto::gen_admin::services::LoginPolicyServiceHandlers for LoginPolicyProxy {
+        client: authentication_v1::login_policy_service_client::LoginPolicyServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> authentication_v1::ListLoginPolicyResponse,
+            pass get(authentication_v1::GetLoginPolicyRequest) -> authentication_v1::LoginPolicy,
+            pass create(authentication_v1::CreateLoginPolicyRequest) -> pbjson_types::Empty,
+            pass update(authentication_v1::UpdateLoginPolicyRequest) -> pbjson_types::Empty,
+            pass delete(authentication_v1::DeleteLoginPolicyRequest) -> pbjson_types::Empty,
         ]
     }
 }
@@ -376,6 +413,26 @@ passthrough_proxy! {
                 -> proto::proto::admin::service::v1::ListConsentsResponse => list_my_consents,
             hand revoke_my_consent(proto::proto::admin::service::v1::RevokeConsentRequest)
                 -> pbjson_types::Empty => revoke_my_consent,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `TaskServiceHandlers`.
+    proto::gen_admin::services::TaskServiceHandlers for TaskProxy {
+        client: task_v1::task_service_client::TaskServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> task_v1::ListTaskResponse,
+            pass get(task_v1::GetTaskRequest) -> task_v1::Task,
+            pass create(task_v1::CreateTaskRequest) -> pbjson_types::Empty,
+            pass update(task_v1::UpdateTaskRequest) -> pbjson_types::Empty,
+            pass delete(task_v1::DeleteTaskRequest) -> pbjson_types::Empty,
+            pass list_task_type_name(pbjson_types::Empty) -> task_v1::ListTaskTypeNameResponse,
+            pass restart_all_task(pbjson_types::Empty) -> task_v1::RestartAllTaskResponse,
+            pass start_all_task(pbjson_types::Empty) -> pbjson_types::Empty,
+            pass stop_all_task(pbjson_types::Empty) -> pbjson_types::Empty,
+            pass control_task(task_v1::ControlTaskRequest) -> pbjson_types::Empty,
         ]
     }
 }

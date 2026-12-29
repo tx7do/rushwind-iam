@@ -175,6 +175,9 @@ pub fn build_router(state: Arc<AppState>) -> axum::Router {
         }),
         mount_menu_service => Arc::new(proxies::MenuProxy { state: Arc::clone(&state) }),
         mount_mfa_service => Arc::new(proxies::MfaProxy { state: Arc::clone(&state) }),
+        mount_task_service => Arc::new(proxies::TaskProxy { state: Arc::clone(&state) }),
+        mount_api_token_service => Arc::new(proxies::ApiTokenProxy { state: Arc::clone(&state) }),
+        mount_login_policy_service => Arc::new(proxies::LoginPolicyProxy { state: Arc::clone(&state) }),
         mount_session_service => Arc::new(proxies::SessionProxy {
             state: Arc::clone(&state),
         }),
