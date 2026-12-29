@@ -22,10 +22,16 @@ PACKAGE = {
     "Application": "application",
     "Mfa": "authentication",
     "RecycleBin": "monitor",
+
     "Session": "admin",
     "Task": "task",
     "ApiToken": "authentication",
     "LoginPolicy": "authentication",
+    "InternalMessage": "internal_message",
+    "InternalMessageCategory": "internal_message",
+    "InternalMessageRecipient": "internal_message",
+
+
     "Menu": "resource",
     "Language": "dict",
     "DictEntry": "dict",

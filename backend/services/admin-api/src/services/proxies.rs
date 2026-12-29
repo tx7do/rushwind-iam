@@ -15,6 +15,7 @@ use proto::proto::audit::service::v1 as audit_v1;
 use proto::proto::authentication::service::v1 as authentication_v1;
 use proto::proto::dict::service::v1 as dict_v1;
 use proto::proto::identity::service::v1 as identity_v1;
+use proto::proto::internal_message::service::v1 as internal_message_v1;
 use proto::proto::pagination;
 use proto::proto::permission::service::v1 as permission_v1;
 use proto::proto::resource::service::v1 as resource_v1;
@@ -136,6 +137,70 @@ passthrough_proxy! {
             pass create(dict_v1::CreateDictTypeRequest) -> pbjson_types::Empty,
             pass update(dict_v1::UpdateDictTypeRequest) -> pbjson_types::Empty,
             pass delete(dict_v1::DeleteDictTypeRequest) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `InternalMessageCategoryServiceHandlers`.
+    proto::gen_admin::services::InternalMessageCategoryServiceHandlers
+        for InternalMessageCategoryProxy {
+        client: internal_message_v1::internal_message_category_service_client::
+            InternalMessageCategoryServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest)
+                -> internal_message_v1::ListInternalMessageCategoryResponse,
+            pass get(internal_message_v1::GetInternalMessageCategoryRequest)
+                -> internal_message_v1::InternalMessageCategory,
+            pass create(internal_message_v1::CreateInternalMessageCategoryRequest)
+                -> pbjson_types::Empty,
+            pass update(internal_message_v1::UpdateInternalMessageCategoryRequest)
+                -> pbjson_types::Empty,
+            pass delete(internal_message_v1::DeleteInternalMessageCategoryRequest)
+                -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `InternalMessageRecipientServiceHandlers`.
+    proto::gen_admin::services::InternalMessageRecipientServiceHandlers
+        for InternalMessageRecipientProxy {
+        client: internal_message_v1::internal_message_recipient_service_client::
+            InternalMessageRecipientServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            pass list_user_inbox(pagination::PagingRequest)
+                -> internal_message_v1::ListUserInboxResponse,
+            pass delete_notification_from_inbox(
+                internal_message_v1::DeleteNotificationFromInboxRequest
+            ) -> pbjson_types::Empty,
+            pass mark_notification_as_read(internal_message_v1::MarkNotificationAsReadRequest)
+                -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `InternalMessageServiceHandlers`.
+    proto::gen_admin::services::InternalMessageServiceHandlers for InternalMessageProxy {
+        client: internal_message_v1::internal_message_service_client::InternalMessageServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list_message(pagination::PagingRequest)
+                -> internal_message_v1::ListInternalMessageResponse,
+            pass get_message(internal_message_v1::GetInternalMessageRequest)
+                -> internal_message_v1::InternalMessage,
+            pass update_message(internal_message_v1::UpdateInternalMessageRequest)
+                -> pbjson_types::Empty,
+            pass delete_message(internal_message_v1::DeleteInternalMessageRequest)
+                -> pbjson_types::Empty,
+            pass send_message(internal_message_v1::SendMessageRequest)
+                -> internal_message_v1::SendMessageResponse,
+            pass revoke_message(internal_message_v1::RevokeMessageRequest) -> pbjson_types::Empty,
         ]
     }
 }
@@ -476,3 +541,4 @@ passthrough_proxy! {
         ]
     }
 }
+

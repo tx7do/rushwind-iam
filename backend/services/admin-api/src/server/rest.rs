@@ -181,6 +181,15 @@ pub fn build_router(state: Arc<AppState>) -> axum::Router {
         mount_session_service => Arc::new(proxies::SessionProxy {
             state: Arc::clone(&state),
         }),
+        mount_internal_message_service => Arc::new(proxies::InternalMessageProxy {
+            state: Arc::clone(&state),
+        }),
+        mount_internal_message_category_service => Arc::new(proxies::InternalMessageCategoryProxy {
+            state: Arc::clone(&state),
+        }),
+        mount_internal_message_recipient_service => Arc::new(
+            proxies::InternalMessageRecipientProxy { state: Arc::clone(&state) },
+        ),
         mount_recycle_bin_service => Arc::new(proxies::RecycleBinProxy {
             state: Arc::clone(&state),
         }),
