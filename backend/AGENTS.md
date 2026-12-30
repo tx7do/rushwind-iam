@@ -231,5 +231,17 @@ bash scripts/oidc-smoke.sh
   - **vendor 补丁二**：`rushwind-http-binding` 一并局部 vendor——glue 的 path-var 捕获按 `v{idx}` 位置回退（配套 gen-http 的路由模板位置化：`{data.id}`/`{id}` 在 matchit 同前缀同位置参数名必须一致，emit 统一改写 `v0/v1/...`，wire.path_vars 保留原始字段名给 binder）；
   - **tenant_config**：export（租户/角色/应用/身份源/组织/岗位快照；include_secrets=false 掩码 idp config）/import（事务化合并：角色按 code、应用按 client_id、身份源按 name upsert；dry_run 回滚只清点）；
   - **用户状态默认**：user create 缺省 NORMAL（空串会被登录链 active 门拦下）。
-- **运行时冒烟全绿**：登录链 → 动态组（建/列/查 {v0} 路由/preview/reconcile）→ permission-policies（{v0} 路由族）→ hooks（toggle/configs/deliveries 代理）→ 邀请全流程（create→公开 get→accept（GETDEL+建户+设密+状态 NORMAL）→复用 404）→ 邀请用户登录（密码验证通过、403 insufficient authority = sys:access_backend 门槛正确生效）→ SCIM tokens/targets → relation tuples（create/export；**注意** `GET /relation-tuples/check` 被影子分析标记 shadowed 不注册——框架 mux 一致性约定，静态段被同级 `{v0}` 参数路由吸收，Check 经 gRPC 可用）→ JIT 提权（create→approve→active→expires_at 落库）→ risk events → federation → profile（authorized-apps/改密）→ 周期任务台账。**全部功能性移植至此完成。**
-- **接缝（Unimplemented/空应答桩）**：SAML IdP、CAS、CIBA、Device Flow、SCIM 出向 push 与 REST server 面、LDAP Server/Directory Sync 引擎、RADIUS、WebAuthn/Passkey、Federation authorize/callback 流、Risk 评分引擎（策略配置面已可读写）、邮件通道、hook 事件引擎、头像对象存储、联系绑定验证码——对应 BFF 面已登记（auth_free 白名单含其公开端点），外部集成随接缝落域。
+- **已落（Phase 5——authentication 域补全 + 引擎接线）**：
+  - **注册自助链**：`verification_code.rs`（验证码缓存对齐参考 verification_code_cache.go：场景隔离 register/reset_password/email_bind/login_otp、6 位码 10 分钟 TTL、失败 5 次作废、同目标 60s 重发节流、同 IP 每小时 20 次上限；**次序=频控先行，命中不烧重发窗口**）；register_user（开放式）/register_by_code（邮箱占用预检 + uniqueUsername 撞名追加序号 + REGISTER_DEFAULT_ROLE_CODES 环境变量默认角色 + USERNAME/EMAIL 双凭据行）、send/reset_password_by_code、send/confirm_email_bind（operator 自助换绑）；
+  - **OTP 登录**：send_login_otp_code（账号三定位：邮箱/手机/用户名）+ login_by_otp（码校验 → 状态闸 → resolve_authority → 铸对）；
+  - **impersonate_user**：操作者闸 + 目标状态闸 + 铸对（管理台"以该用户身份进入"）；
+  - **token 管理面**：block_token（target oneof token/jti + Duration TTL + blocked_until 应答）/unblock_token（bl 行删除）/revoke_token_by_id（对吊销）/validate_api_token（sha256 查表 + enabled/expires 闸 + scopes 透出）；
+  - **锁定 core RPC**：get/unlock_login_lockout 直读 BFF login_rate_limiter 同键族（cms:login:fail:*）；
+  - **风险事件写入**：登录链凭据失败（HIGH）/非激活账号尝试（MEDIUM）落 sys_risk_events（fail-open）；BFF with_operator 透传 x-forwarded-for；
+  - **hook 分发引擎**：`hook_engine.rs`（读 admin 面配置台账 → ureq spawn_blocking 派发 → sys_hook_deliveries 台账含 error/duration_ms）；事件接线：user.created（user create/注册）、elevation.approved/revoked/expired、dynamic_group.reconciled；**验证：死端点配置 → deliveries 落失败行 + 连接错误原文**；
+  - **密码策略执行接线**：`password_policy.rs`（core 读 admin 面写的 Redis 配置）接入 user create/update、credential create/change/reset、注册/重置全设密路径；
+  - **周期任务 cron**：手写 5 段匹配器（`*`/`*/n`/列表/区间/步进），30s tick + 每任务分钟戳去重，registry 行 cron_spec 优先缺省 `*/5 * * * *`；
+  - **BFF authentication 面**：9 桩转 core 转发（注册×2/OTP×2/重置×2/换绑×2/impersonate）；login/login_by_otp/impersonate 共用 `finish_login` 收口（锁定计数/审计/Cookie 对）；
+  - **`scripts/e2e-test.sh` 沉淀**（替换 CMS 时代旧稿）：登录→注册链（码自 Redis 台账取）→OTP 链→密码策略执行→风险台账→impersonation，9 断言全过且可重复（code_prep 清节流键 + 每轮随机 X-Forwarded-For 防频控桶共享）。
+- **运行时冒烟全绿**：登录链 → 动态组（建/列/查 {v0} 路由/preview/reconcile）→ permission-policies（{v0} 路由族）→ hooks（toggle/configs/deliveries 代理 + 引擎派发验证）→ 邀请全流程（create→公开 get→accept（GETDEL+建户+设密+状态 NORMAL）→复用 404）→ 邀请用户登录（密码验证通过、403 insufficient authority = sys:access_backend 门槛正确生效）→ SCIM tokens/targets → relation tuples（create/export；**注意** `GET /relation-tuples/check` 被影子分析标记 shadowed 不注册——框架 mux 一致性约定，静态段被同级 `{v0}` 参数路由吸收，Check 经 gRPC 可用）→ JIT 提权（create→approve→active→expires_at 落库）→ risk events → federation → profile（authorized-apps/改密）→ 周期任务台账 → **e2e-test.sh（9/9）**。
+- **接缝（Unimplemented/空应答桩）**：SAML IdP、CAS、CIBA、Device Flow、SCIM 出向 push 与 REST server 面、LDAP Server/Directory Sync 引擎、RADIUS、WebAuthn/Passkey（start/complete passkey）、Federation authorize/callback 流、Risk 评分引擎执行端（写入端已落——策略配置面可读写、事件台账有数据，评分/拦截逻辑随引擎落域）、邮件/短信通道（验证码/邮件走 tracing 日志 + Redis，流程端到端可用但不出网）。trusted devices 注册面未接（空列表语义）。
