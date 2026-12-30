@@ -176,6 +176,9 @@ impl cred_v1::user_credential_service_server::UserCredentialService for UserCred
             .transpose()
             .map_err(|e| bad(&e))?
             .unwrap_or_default();
+        if !plain.is_empty() {
+            crate::service::password_policy::validate(&self.state, &plain).await?;
+        }
         let active = sys_user_credentials::ActiveModel {
             tenant_id: Set(data.tenant_id),
             user_id: Set(data.user_id),
@@ -297,6 +300,7 @@ impl cred_v1::user_credential_service_server::UserCredentialService for UserCred
         } else {
             req.new_credential
         };
+        crate::service::password_policy::validate(&self.state, &new_plain).await?;
         let mut active: sys_user_credentials::ActiveModel = row.into();
         active.credential = Set(Some(hash_password(&new_plain).map_err(|e| bad(&e))?));
         active.updated_at = Set(Some(store::now()));
@@ -348,6 +352,7 @@ impl cred_v1::user_credential_service_server::UserCredentialService for UserCred
         } else {
             req.new_credential
         };
+        crate::service::password_policy::validate(&self.state, &plain).await?;
         let mut active: sys_user_credentials::ActiveModel = row.into();
         active.credential = Set(Some(hash_password(&plain).map_err(|e| bad(&e))?));
         active.updated_at = Set(Some(store::now()));

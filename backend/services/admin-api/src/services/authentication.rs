@@ -70,105 +70,9 @@ impl AuthenticationServiceHandlers for AuthenticationService {
             })
             .unwrap_or_default();
 
-        let audit_ip = ctx
-            .headers
-            .get("x-forwarded-for")
-            .cloned()
-            .or_else(|| ctx.headers.get("x-real-ip").cloned())
-            .unwrap_or_default();
-        let audit_rid = ctx.headers.get("x-request-id").cloned().unwrap_or_default();
-        let audit_state = std::sync::Arc::clone(&self.state);
         let mut core = self.state.core.clone();
         let login_result = core.login(crate::services::with_operator(&ctx, req)).await;
-        // 暴力锁定（IP + 用户名双维度；凭据类失败计数，成功清零）。
-        const CREDENTIAL_FAIL_REASONS: [&str; 2] = ["INVALID_PASSWORD", "USER_NOT_FOUND"];
-        let resp = match login_result {
-            Ok(r) => {
-                if !login_username.is_empty() {
-                    crate::login_rate_limiter::reset(&self.state.redis, &ctx.ip, &login_username)
-                        .await;
-                }
-                // 登录审计（成功）——uid 从不验签的 access payload 解出。
-                {
-                    use base64::Engine as _;
-                    let uid = r
-                        .get_ref()
-                        .access_token
-                        .split('.')
-                        .nth(1)
-                        .and_then(|seg| {
-                            base64::engine::general_purpose::URL_SAFE_NO_PAD
-                                .decode(seg)
-                                .ok()
-                        })
-                        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-                        .and_then(|c| c.get("uid").and_then(|v| v.as_i64()))
-                        .unwrap_or(0);
-                    crate::audit::write_login_audit(
-                        &audit_state,
-                        crate::audit::LoginAudit {
-                            username: &login_username,
-                            user_id: uid,
-                            tenant_id: 0,
-                            success: true,
-                            failure_reason: "",
-                            ip: &audit_ip,
-                            request_id: &audit_rid,
-                        },
-                    )
-                    .await;
-                }
-                r
-            }
-            Err(e) => {
-                let mapped = map_status(e);
-                if CREDENTIAL_FAIL_REASONS.contains(&mapped.reason) {
-                    crate::login_rate_limiter::check_and_incr(
-                        &self.state.redis,
-                        &ctx.ip,
-                        &login_username,
-                    )
-                    .await;
-                }
-                // 登录审计（失败——reason 走信封）。
-                let failure_reason = mapped.reason;
-                crate::audit::write_login_audit(
-                    &audit_state,
-                    crate::audit::LoginAudit {
-                        username: &login_username,
-                        user_id: 0,
-                        tenant_id: 0,
-                        success: false,
-                        failure_reason,
-                        ip: &audit_ip,
-                        request_id: &audit_rid,
-                    },
-                )
-                .await;
-                return Err(mapped);
-            }
-        };
-
-        // The HttpOnly refresh pair rides the reply headers on the
-        // password grant (the wire contract: the JS reads nothing but
-        // the expiry stamp).
-        let mut reply = tonic::Response::new(resp.into_inner());
-        let inner = reply.get_mut();
-        if let Some(refresh) = inner.refresh_token.clone() {
-            let (cookie, exp) = refresh_cookie_values(
-                &refresh,
-                self.secure_cookies(),
-                inner.refresh_expires_in.unwrap_or(0),
-            );
-            let headers = reply.metadata_mut();
-            if let Ok(v) = cookie.parse() {
-                headers.insert("set-cookie", v);
-            }
-            if let Ok(v) = exp.parse() {
-                headers.insert("x-refresh-exp", v);
-            }
-        }
-        Ok(reply.into_inner())
+        self.finish_login(&ctx, login_result, &login_username).await
     }
 
     async fn logout(
@@ -303,34 +207,54 @@ impl AuthenticationServiceHandlers for AuthenticationService {
 
     async fn send_register_code(
         &self,
-        _ctx: Ctx,
-        _req: auth_v1::SendVerificationCodeRequest,
+        ctx: Ctx,
+        req: auth_v1::SendVerificationCodeRequest,
     ) -> Result<pbjson_types::Empty, StatusError> {
-        Err(status_error("NOT_IMPLEMENTED", "not implemented yet"))
+        let mut core = self.state.core.clone();
+        core.send_register_code(crate::services::with_operator(&ctx, req))
+            .await
+            .map_err(map_status)?;
+        Ok(pbjson_types::Empty {})
     }
 
     async fn register_by_code(
         &self,
-        _ctx: Ctx,
-        _req: auth_v1::RegisterByCodeRequest,
+        ctx: Ctx,
+        req: auth_v1::RegisterByCodeRequest,
     ) -> Result<auth_v1::RegisterUserResponse, StatusError> {
-        Err(status_error("NOT_IMPLEMENTED", "not implemented yet"))
+        let mut core = self.state.core.clone();
+        let resp = core
+            .register_by_code(crate::services::with_operator(&ctx, req))
+            .await
+            .map_err(map_status)?
+            .into_inner();
+        tracing::info!(user_id = resp.user_id, "user registered via code");
+        Ok(resp)
     }
 
     async fn send_login_otp_code(
         &self,
-        _ctx: Ctx,
-        _req: auth_v1::SendLoginOtpCodeRequest,
+        ctx: Ctx,
+        req: auth_v1::SendLoginOtpCodeRequest,
     ) -> Result<pbjson_types::Empty, StatusError> {
-        Err(status_error("NOT_IMPLEMENTED", "not implemented yet"))
+        let mut core = self.state.core.clone();
+        core.send_login_otp_code(crate::services::with_operator(&ctx, req))
+            .await
+            .map_err(map_status)?;
+        Ok(pbjson_types::Empty {})
     }
 
     async fn login_by_otp(
         &self,
-        _ctx: Ctx,
-        _req: auth_v1::LoginByOtpRequest,
+        ctx: Ctx,
+        req: auth_v1::LoginByOtpRequest,
     ) -> Result<LoginResponse, StatusError> {
-        Err(status_error("NOT_IMPLEMENTED", "not implemented yet"))
+        let login_username = req.account.clone();
+        let mut core = self.state.core.clone();
+        let result = core
+            .login_by_otp(crate::services::with_operator(&ctx, req))
+            .await;
+        self.finish_login(&ctx, result, &login_username).await
     }
 
     async fn start_passkey_login(
@@ -351,41 +275,171 @@ impl AuthenticationServiceHandlers for AuthenticationService {
 
     async fn impersonate_user(
         &self,
-        _ctx: Ctx,
-        _req: auth_v1::ImpersonateUserRequest,
+        ctx: Ctx,
+        req: auth_v1::ImpersonateUserRequest,
     ) -> Result<LoginResponse, StatusError> {
-        Err(status_error("NOT_IMPLEMENTED", "not implemented yet"))
+        let mut core = self.state.core.clone();
+        let result = core
+            .impersonate_user(crate::services::with_operator(&ctx, req))
+            .await;
+        // 会话收口（Cookie 对 + 审计；无锁定计数维度）。
+        self.finish_login(&ctx, result, "").await
     }
 
     async fn send_password_reset_code(
         &self,
-        _ctx: Ctx,
-        _req: auth_v1::SendVerificationCodeRequest,
+        ctx: Ctx,
+        req: auth_v1::SendVerificationCodeRequest,
     ) -> Result<pbjson_types::Empty, StatusError> {
-        Err(status_error("NOT_IMPLEMENTED", "not implemented yet"))
+        let mut core = self.state.core.clone();
+        core.send_password_reset_code(crate::services::with_operator(&ctx, req))
+            .await
+            .map_err(map_status)?;
+        Ok(pbjson_types::Empty {})
     }
 
     async fn reset_password_by_code(
         &self,
-        _ctx: Ctx,
-        _req: auth_v1::ResetPasswordByCodeRequest,
+        ctx: Ctx,
+        req: auth_v1::ResetPasswordByCodeRequest,
     ) -> Result<pbjson_types::Empty, StatusError> {
-        Err(status_error("NOT_IMPLEMENTED", "not implemented yet"))
+        let mut core = self.state.core.clone();
+        core.reset_password_by_code(crate::services::with_operator(&ctx, req))
+            .await
+            .map_err(map_status)?;
+        Ok(pbjson_types::Empty {})
     }
 
     async fn send_email_bind_code(
         &self,
-        _ctx: Ctx,
-        _req: auth_v1::SendEmailBindCodeRequest,
+        ctx: Ctx,
+        req: auth_v1::SendEmailBindCodeRequest,
     ) -> Result<pbjson_types::Empty, StatusError> {
-        Err(status_error("NOT_IMPLEMENTED", "not implemented yet"))
+        let mut core = self.state.core.clone();
+        core.send_email_bind_code(crate::services::with_operator(&ctx, req))
+            .await
+            .map_err(map_status)?;
+        Ok(pbjson_types::Empty {})
     }
 
     async fn confirm_email_bind(
         &self,
-        _ctx: Ctx,
-        _req: auth_v1::ConfirmEmailBindRequest,
+        ctx: Ctx,
+        req: auth_v1::ConfirmEmailBindRequest,
     ) -> Result<pbjson_types::Empty, StatusError> {
-        Err(status_error("NOT_IMPLEMENTED", "not implemented yet"))
+        let mut core = self.state.core.clone();
+        core.confirm_email_bind(crate::services::with_operator(&ctx, req))
+            .await
+            .map_err(map_status)?;
+        Ok(pbjson_types::Empty {})
+    }
+}
+
+impl AuthenticationService {
+    /// 登录链收口：暴力锁定计数/清零 + 登录审计 + HttpOnly refresh
+    /// Cookie 对（login / login_by_otp / impersonate 共用）。
+    async fn finish_login(
+        &self,
+        ctx: &Ctx,
+        login_result: Result<tonic::Response<auth_v1::LoginResponse>, tonic::Status>,
+        login_username: &str,
+    ) -> Result<LoginResponse, StatusError> {
+        let audit_ip = ctx
+            .headers
+            .get("x-forwarded-for")
+            .cloned()
+            .or_else(|| ctx.headers.get("x-real-ip").cloned())
+            .unwrap_or_default();
+        let audit_rid = ctx.headers.get("x-request-id").cloned().unwrap_or_default();
+        let audit_state = std::sync::Arc::clone(&self.state);
+        // 暴力锁定（IP + 用户名双维度；凭据类失败计数，成功清零）。
+        const CREDENTIAL_FAIL_REASONS: [&str; 2] = ["INVALID_PASSWORD", "USER_NOT_FOUND"];
+        let resp = match login_result {
+            Ok(r) => {
+                if !login_username.is_empty() {
+                    crate::login_rate_limiter::reset(&self.state.redis, &ctx.ip, login_username)
+                        .await;
+                }
+                // 登录审计（成功）——uid 从不验签的 access payload 解出。
+                {
+                    use base64::Engine as _;
+                    let uid = r
+                        .get_ref()
+                        .access_token
+                        .split('.')
+                        .nth(1)
+                        .and_then(|seg| {
+                            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                                .decode(seg)
+                                .ok()
+                        })
+                        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                        .and_then(|c| c.get("uid").and_then(|v| v.as_i64()))
+                        .unwrap_or(0);
+                    crate::audit::write_login_audit(
+                        &audit_state,
+                        crate::audit::LoginAudit {
+                            username: login_username,
+                            user_id: uid,
+                            tenant_id: 0,
+                            success: true,
+                            failure_reason: "",
+                            ip: &audit_ip,
+                            request_id: &audit_rid,
+                        },
+                    )
+                    .await;
+                }
+                r
+            }
+            Err(e) => {
+                let mapped = map_status(e);
+                if CREDENTIAL_FAIL_REASONS.contains(&mapped.reason) {
+                    crate::login_rate_limiter::check_and_incr(
+                        &self.state.redis,
+                        &ctx.ip,
+                        login_username,
+                    )
+                    .await;
+                }
+                // 登录审计（失败——reason 走信封）。
+                let failure_reason = mapped.reason;
+                crate::audit::write_login_audit(
+                    &audit_state,
+                    crate::audit::LoginAudit {
+                        username: login_username,
+                        user_id: 0,
+                        tenant_id: 0,
+                        success: false,
+                        failure_reason,
+                        ip: &audit_ip,
+                        request_id: &audit_rid,
+                    },
+                )
+                .await;
+                return Err(mapped);
+            }
+        };
+
+        // The HttpOnly refresh pair rides the reply headers on the
+        // password grant (the wire contract: the JS reads nothing but
+        // the expiry stamp).
+        let mut reply = tonic::Response::new(resp.into_inner());
+        let inner = reply.get_mut();
+        if let Some(refresh) = inner.refresh_token.clone() {
+            let (cookie, exp) = refresh_cookie_values(
+                &refresh,
+                self.secure_cookies(),
+                inner.refresh_expires_in.unwrap_or(0),
+            );
+            let headers = reply.metadata_mut();
+            if let Ok(v) = cookie.parse() {
+                headers.insert("set-cookie", v);
+            }
+            if let Ok(v) = exp.parse() {
+                headers.insert("x-refresh-exp", v);
+            }
+        }
+        Ok(reply.into_inner())
     }
 }

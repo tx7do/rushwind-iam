@@ -76,6 +76,12 @@ pub fn with_operator<T>(
             }
         }
     }
+    // 来源 IP 透传（core 的验证码频控/风险台账读 x-forwarded-for）。
+    if !ctx.ip.is_empty() {
+        if let Ok(v) = ctx.ip.parse() {
+            req.metadata_mut().insert("x-forwarded-for", v);
+        }
+    }
     req
 }
 

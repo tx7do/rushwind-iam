@@ -10,6 +10,8 @@ use tonic::{Request, Response, Status};
 use crate::service::constants::{
     gender_from_str, gender_to_str, user_status_from_str, user_status_to_str,
 };
+use crate::service::context::operator_of;
+use crate::service::hook_engine;
 use crate::state::{bad, db_status, not_found, AppState};
 use store::entities::sys_users;
 use store::paging::fetch_paged;
@@ -179,6 +181,7 @@ impl identity_v1::user_service_server::UserService for UserService {
     }
 
     async fn create(&self, request: Request<CreateUserRequest>) -> Result<Response<User>, Status> {
+        let operator = operator_of(request.metadata());
         let req = request.into_inner();
         let Some(data) = req.data else {
             return Err(bad("data required"));
@@ -188,6 +191,7 @@ impl identity_v1::user_service_server::UserService for UserService {
         if let Some(password) = req.password.filter(|p| !p.is_empty()) {
             let plain = store::crypto::decrypt_login_credential(&password)
                 .map_err(|_| bad("invalid credential format"))?;
+            crate::service::password_policy::validate(&self.state, &plain).await?;
             let hashed = store::crypto::hash_password(&plain).map_err(Status::internal)?;
             let user = active.insert(&self.state.db).await.map_err(db_status)?;
             let credential = store::entities::sys_user_credentials::ActiveModel {
@@ -203,10 +207,24 @@ impl identity_v1::user_service_server::UserService for UserService {
                 ..Default::default()
             };
             credential.insert(&self.state.db).await.map_err(db_status)?;
+            hook_engine::emit(
+                &self.state,
+                "user.created",
+                user.tenant_id.unwrap_or(0),
+                operator,
+                user.id,
+            );
             let user = user_proto_with_roles(&self.state.db, user).await?;
             return Ok(Response::new(user));
         }
         let user = active.insert(&self.state.db).await.map_err(db_status)?;
+        hook_engine::emit(
+            &self.state,
+            "user.created",
+            user.tenant_id.unwrap_or(0),
+            operator,
+            user.id,
+        );
         let user = user_proto_with_roles(&self.state.db, user).await?;
         Ok(Response::new(user))
     }
@@ -274,6 +292,7 @@ impl identity_v1::user_service_server::UserService for UserService {
         if let Some(password) = req.password.filter(|p| !p.is_empty()) {
             let plain = store::crypto::decrypt_login_credential(&password)
                 .map_err(|_| bad("invalid credential format"))?;
+            crate::service::password_policy::validate(&self.state, &plain).await?;
             let hashed = store::crypto::hash_password(&plain).map_err(Status::internal)?;
             // 换密走 credential 表（USERNAME 行），未建凭证的用户跳过。
             if let Some(cred) = store::entities::sys_user_credentials::Entity::find()

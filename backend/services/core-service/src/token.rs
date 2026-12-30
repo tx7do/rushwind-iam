@@ -248,6 +248,16 @@ impl TokenStore {
         Ok(())
     }
 
+    /// 黑名单摘除（UnblockToken——bl 行删除后令牌恢复可用）。
+    pub async fn unblock_token(&self, jti: &str) -> Result<(), String> {
+        let mut conn = self.conn.clone();
+        let _: () = conn
+            .del(Self::bl_key(jti))
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     /// Revokes one token pair (access + refresh) of the jti — the
     /// reference's RevokeTokenByJti (the unblock face removes the
     /// session rows, the blacklist row itself just ages out).

@@ -781,6 +781,13 @@ impl perm_v1::privilege_elevation_service_server::PrivilegeElevationService
             self.grant_temporary_role(user_id, tenant_id, role_id, approver_id)
                 .await?;
         }
+        crate::service::hook_engine::emit(
+            &self.state,
+            "elevation.approved",
+            tenant_id,
+            approver_id,
+            req.id,
+        );
         Ok(Response::new(pbjson_types::Empty {}))
     }
 
@@ -807,6 +814,13 @@ impl perm_v1::privilege_elevation_service_server::PrivilegeElevationService
             self.revoke_temporary_role(user_id, row.tenant_id.unwrap_or(0), role_id)
                 .await?;
         }
+        crate::service::hook_engine::emit(
+            &self.state,
+            "elevation.revoked",
+            row.tenant_id.unwrap_or(0),
+            0,
+            req.id,
+        );
         Ok(Response::new(pbjson_types::Empty {}))
     }
 
@@ -865,6 +879,13 @@ impl perm_v1::privilege_elevation_service_server::PrivilegeElevationService
             }
             resp.expired += 1;
             resp.elevation_ids.push(item.id);
+            crate::service::hook_engine::emit(
+                &self.state,
+                "elevation.expired",
+                item.tenant_id.unwrap_or(0),
+                0,
+                item.id,
+            );
         }
         Ok(Response::new(resp))
     }
@@ -1089,6 +1110,13 @@ impl DynamicGroupService {
             .sync_dynamic_bindings(role_id, group.tenant_id.unwrap_or(0), &matched, prune)
             .await?;
         self.mark_reconciled(group.id, resp.matched).await?;
+        crate::service::hook_engine::emit(
+            &self.state,
+            "dynamic_group.reconciled",
+            group.tenant_id.unwrap_or(0),
+            0,
+            group.id,
+        );
         Ok(perm_v1::ReconcileDynamicGroupResponse {
             added,
             removed,

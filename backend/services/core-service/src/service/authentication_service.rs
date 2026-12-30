@@ -11,25 +11,38 @@
 use std::sync::Arc;
 
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    ActiveModelTrait, ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
     QuerySelect, Set,
 };
 use tonic::{Request, Response, Status};
 
-use crate::service::context::bearer_from_metadata;
+use crate::service::context::{bearer_from_metadata, operator_of};
+use crate::service::{hook_engine, password_policy, verification_code};
 use crate::state::{bad, db_status, forbidden, not_found, unauthorized, AppState};
 use store::auth::{resolve_authority, verify_credential, UserTokenPayload};
-use store::entities::sys_users;
+use store::crypto::{decrypt_login_credential, hash_password};
+use store::entities::{
+    sys_api_tokens, sys_risk_events, sys_roles, sys_tenants, sys_user_credentials, sys_user_roles,
+    sys_users,
+};
 use store::paging::fetch_paged;
 
 use auth_v1::login_request::Identifier;
 use auth_v1::{
-    GetAccessTokensRequest, GetAccessTokensResponse, HookDeliveryItem, ListHookDeliveriesRequest,
-    ListHookDeliveriesResponse, ListOAuthConsentsRequest, ListOAuthConsentsResponse,
-    ListRiskEventsResponse, LoginRequest, LoginResponse, LogoutRequest, OAuthConsentItem,
-    RevokeOAuthConsentRequest, RiskEvent, SendInvitationMailRequest, ValidateTokenRequest,
-    ValidateTokenResponse, WhoAmIResponse,
+    BlockTokenRequest, BlockTokenResponse, ConfirmEmailBindRequest, GetAccessTokensRequest,
+    GetAccessTokensResponse, GetLoginLockoutRequest, GetLoginLockoutResponse, HookDeliveryItem,
+    ImpersonateUserRequest, ListHookDeliveriesRequest, ListHookDeliveriesResponse,
+    ListOAuthConsentsRequest, ListOAuthConsentsResponse, ListRiskEventsResponse, LoginByOtpRequest,
+    LoginRequest, LoginResponse, LogoutRequest, OAuthConsentItem, RegisterByCodeRequest,
+    RegisterUserRequest, RegisterUserResponse, ResetPasswordByCodeRequest,
+    RevokeOAuthConsentRequest, RevokeTokenByIdRequest, RiskEvent, SendEmailBindCodeRequest,
+    SendInvitationMailRequest, SendLoginOtpCodeRequest, SendVerificationCodeRequest,
+    UnblockTokenRequest, UnlockLoginLockoutRequest, ValidateApiTokenRequest,
+    ValidateApiTokenResponse, ValidateTokenRequest, ValidateTokenResponse, WhoAmIResponse,
 };
+
+/// 登录失败锁定阈值（与 BFF login_rate_limiter 对齐）。
+const LOGIN_FAIL_THRESHOLD: i64 = 5;
 use proto::proto::authentication::service::v1 as auth_v1;
 
 fn risk_event_proto(r: store::entities::sys_risk_events::Model) -> RiskEvent {
@@ -80,6 +93,7 @@ impl AuthenticationService {
     async fn grant_password(
         &self,
         req: &LoginRequest,
+        ip: &str,
     ) -> Result<(UserTokenPayload, String, Option<String>, i64, i64), Status> {
         // 登录标识：identifier oneof（用户名/邮箱/手机）三选一，回退
         // username 字段。
@@ -96,10 +110,25 @@ impl AuthenticationService {
             return Err(bad("password required"));
         };
         // AES-128-CBC 信封（前端加密）——tenant 0 扫描 + 跨租户回退。
+        let ident_for_risk = identifier.clone();
         let (user_id, tenant_id) =
-            verify_credential(&self.state.db, 0, (identifier_type, identifier), password)
+            match verify_credential(&self.state.db, 0, (identifier_type, identifier), password)
                 .await
-                .map_err(auth_status_err)?;
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    // 风险观测台账（fail-open）：凭据失败即记事件。
+                    self.write_risk_event(
+                        0,
+                        &ident_for_risk,
+                        ip,
+                        "HIGH",
+                        "credential verify failed",
+                    )
+                    .await;
+                    return Err(auth_status_err(e));
+                }
+            };
 
         // 用户状态闸门：NORMAL 以外一律拒绝（LOCKED/PENDING/EXPIRED/
         // CLOSED/DISABLED 同口径 fail-closed）。
@@ -109,6 +138,14 @@ impl AuthenticationService {
             .map_err(db_status)?
             .ok_or_else(|| not_found("user"))?;
         if user.status.as_deref() != Some("NORMAL") {
+            self.write_risk_event(
+                user_id,
+                &ident_for_risk,
+                ip,
+                "MEDIUM",
+                "inactive user login attempt",
+            )
+            .await;
             return Err(forbidden("user is not active"));
         }
 
@@ -208,10 +245,13 @@ impl auth_v1::authentication_service_server::AuthenticationService for Authentic
         &self,
         request: Request<LoginRequest>,
     ) -> Result<Response<LoginResponse>, Status> {
+        let ip = client_ip(request.metadata()).to_string();
         let req = request.into_inner();
+        let ip = ip.as_str();
         match auth_v1::GrantType::try_from(req.grant_type) {
             Ok(auth_v1::GrantType::Password) => {
-                let (payload, access, refresh, asecs, rsecs) = self.grant_password(&req).await?;
+                let (payload, access, refresh, asecs, rsecs) =
+                    self.grant_password(&req, ip).await?;
                 // Redis 令牌族登记（白名单 + 刷新行）。
                 let store = self.state.tokens(crate::token::ClientType::Admin);
                 store
@@ -402,7 +442,494 @@ impl auth_v1::authentication_service_server::AuthenticationService for Authentic
         Ok(Response::new(pbjson_types::Empty {}))
     }
 
-    // register_user / otp / passkey / impersonate / sessions /
+    // ── 注册自助链（验证码场景缓存见 verification_code.rs；邮件/
+    //    短信通道为外部接缝——码走 tracing 日志，流程本身完整可用）──
+
+    async fn send_register_code(
+        &self,
+        request: Request<SendVerificationCodeRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let ip = client_ip(request.metadata()).to_string();
+        let req = request.into_inner();
+        let email = normalize_email(&req.email);
+        if email.is_empty() {
+            return Err(bad("email is required"));
+        }
+        // 邮箱已被占用 → 拒绝（发码阶段即拦，缩短反馈回路）。
+        let taken = sys_users::Entity::find()
+            .filter(sys_users::Column::Email.eq(&email))
+            .filter(sys_users::Column::DeletedAt.is_null())
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        if taken.is_some() {
+            return Err(bad("email already registered"));
+        }
+        verification_code::issue(&self.state, verification_code::SCENE_REGISTER, &email, &ip)
+            .await?;
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    async fn register_by_code(
+        &self,
+        request: Request<RegisterByCodeRequest>,
+    ) -> Result<Response<RegisterUserResponse>, Status> {
+        let req = request.into_inner();
+        let email = normalize_email(&req.email);
+        if email.is_empty() {
+            return Err(bad("email is required"));
+        }
+        let password = req.password.clone();
+        if password.is_empty() {
+            return Err(bad("password is required"));
+        }
+        let taken = sys_users::Entity::find()
+            .filter(sys_users::Column::Email.eq(&email))
+            .filter(sys_users::Column::DeletedAt.is_null())
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        if taken.is_some() {
+            return Err(bad("email already registered"));
+        }
+        // 校验验证码（失败不消耗，允许改错）。
+        verification_code::verify(
+            &self.state,
+            verification_code::SCENE_REGISTER,
+            &email,
+            &req.code,
+        )
+        .await?;
+        let plain = decrypt_login_credential(&password).map_err(|e| bad(&e))?;
+        password_policy::validate(&self.state, &plain).await?;
+        let user_id = self
+            .create_registered_user(
+                &req.tenant_code.unwrap_or_default(),
+                req.username.as_deref().unwrap_or(""),
+                &email,
+                &plain,
+            )
+            .await?;
+        Ok(Response::new(RegisterUserResponse { user_id }))
+    }
+
+    async fn register_user(
+        &self,
+        request: Request<RegisterUserRequest>,
+    ) -> Result<Response<RegisterUserResponse>, Status> {
+        let req = request.into_inner();
+        let username = req.username.trim().to_string();
+        if username.is_empty() {
+            return Err(bad("username required"));
+        }
+        let password = req.password.clone();
+        if password.is_empty() {
+            return Err(bad("password required"));
+        }
+        let email = req.email.clone().unwrap_or_default();
+        let plain = decrypt_login_credential(&password).map_err(|e| bad(&e))?;
+        password_policy::validate(&self.state, &plain).await?;
+        if !email.is_empty() {
+            let taken = sys_users::Entity::find()
+                .filter(sys_users::Column::Email.eq(&email))
+                .filter(sys_users::Column::DeletedAt.is_null())
+                .one(&self.state.db)
+                .await
+                .map_err(db_status)?;
+            if taken.is_some() {
+                return Err(bad("email already registered"));
+            }
+        }
+        let user_id = self
+            .create_registered_user(&req.tenant_code, &username, &email, &plain)
+            .await?;
+        Ok(Response::new(RegisterUserResponse { user_id }))
+    }
+
+    async fn send_password_reset_code(
+        &self,
+        request: Request<SendVerificationCodeRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let ip = client_ip(request.metadata()).to_string();
+        let req = request.into_inner();
+        let email = normalize_email(&req.email);
+        if email.is_empty() {
+            return Err(bad("email is required"));
+        }
+        verification_code::issue(
+            &self.state,
+            verification_code::SCENE_RESET_PASSWORD,
+            &email,
+            &ip,
+        )
+        .await?;
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    async fn reset_password_by_code(
+        &self,
+        request: Request<ResetPasswordByCodeRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let req = request.into_inner();
+        let email = normalize_email(&req.email);
+        verification_code::verify(
+            &self.state,
+            verification_code::SCENE_RESET_PASSWORD,
+            &email,
+            &req.code,
+        )
+        .await?;
+        let plain = decrypt_login_credential(&req.new_password).map_err(|e| bad(&e))?;
+        password_policy::validate(&self.state, &plain).await?;
+        let hash = hash_password(&plain).map_err(|e| bad(&e))?;
+        // 凭据行按邮箱标识（EMAIL）优先，回退该邮箱用户的 USERNAME 行。
+        let row = sys_user_credentials::Entity::find()
+            .filter(sys_user_credentials::Column::DeletedAt.is_null())
+            .filter(
+                Condition::any()
+                    .add(
+                        Condition::all()
+                            .add(sys_user_credentials::Column::IdentityType.eq("EMAIL"))
+                            .add(sys_user_credentials::Column::Identifier.eq(&email)),
+                    )
+                    .add(
+                        Condition::all()
+                            .add(sys_user_credentials::Column::IdentityType.eq("USERNAME"))
+                            .add(sys_user_credentials::Column::Identifier.eq(&email)),
+                    ),
+            )
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        let Some(row) = row else {
+            return Err(not_found("user credential"));
+        };
+        let mut active: sys_user_credentials::ActiveModel = row.into();
+        active.credential = Set(Some(hash));
+        active.updated_at = Set(Some(store::now()));
+        active.update(&self.state.db).await.map_err(db_status)?;
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    async fn send_email_bind_code(
+        &self,
+        request: Request<SendEmailBindCodeRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let ip = client_ip(request.metadata()).to_string();
+        let req = request.into_inner();
+        let email = normalize_email(&req.email);
+        if email.is_empty() {
+            return Err(bad("email is required"));
+        }
+        verification_code::issue(
+            &self.state,
+            verification_code::SCENE_EMAIL_BIND,
+            &email,
+            &ip,
+        )
+        .await?;
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    async fn confirm_email_bind(
+        &self,
+        request: Request<ConfirmEmailBindRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let uid = operator_of(request.metadata());
+        let req = request.into_inner();
+        let email = normalize_email(&req.email);
+        verification_code::verify(
+            &self.state,
+            verification_code::SCENE_EMAIL_BIND,
+            &email,
+            &req.code,
+        )
+        .await?;
+        if uid <= 0 {
+            return Err(unauthorized("operator required"));
+        }
+        let row = sys_users::Entity::find_by_id(uid)
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?
+            .ok_or_else(|| not_found("user"))?;
+        let mut active: sys_users::ActiveModel = row.into();
+        active.email = Set(Some(email));
+        active.updated_at = Set(Some(store::now()));
+        active.update(&self.state.db).await.map_err(db_status)?;
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    // ── OTP 登录（login_otp 场景收码 → 账号定位 → 登录链）────────────
+
+    async fn send_login_otp_code(
+        &self,
+        request: Request<SendLoginOtpCodeRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let ip = client_ip(request.metadata()).to_string();
+        let req = request.into_inner();
+        let user = self.find_user_by_account(&req.account).await?;
+        let target = user
+            .email
+            .clone()
+            .or(user.mobile.clone())
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| bad("account has no email/mobile for code delivery"))?;
+        verification_code::issue(
+            &self.state,
+            verification_code::SCENE_LOGIN_OTP,
+            &target,
+            &ip,
+        )
+        .await?;
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    async fn login_by_otp(
+        &self,
+        request: Request<LoginByOtpRequest>,
+    ) -> Result<Response<LoginResponse>, Status> {
+        let req = request.into_inner();
+        let user = self.find_user_by_account(&req.account).await?;
+        let target = user
+            .email
+            .clone()
+            .or(user.mobile.clone())
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| bad("account has no email/mobile for code delivery"))?;
+        verification_code::verify(
+            &self.state,
+            verification_code::SCENE_LOGIN_OTP,
+            &target,
+            &req.code,
+        )
+        .await?;
+        if user.status.as_deref() != Some("NORMAL") {
+            return Err(forbidden("user is not active"));
+        }
+        let mut role_codes = Vec::new();
+        resolve_authority(
+            &self.state.db,
+            user.id,
+            REQUIRED_PERMISSION,
+            &mut role_codes,
+        )
+        .await
+        .map_err(auth_status_err)?;
+        let payload = UserTokenPayload {
+            user_id: user.id,
+            tenant_id: user.tenant_id.unwrap_or(0),
+            username: user.username.clone().unwrap_or_default(),
+            jti: uuid::Uuid::now_v7().to_string(),
+            roles: role_codes,
+            ..Default::default()
+        };
+        let (access, refresh) = self.mint_pair(&payload);
+        let store = self.state.tokens(crate::token::ClientType::Admin);
+        store
+            .add_token_pair(payload.user_id, &payload.jti, &access, refresh.as_deref())
+            .await
+            .map_err(Status::internal)?;
+        Ok(Response::new(login_response(
+            &payload,
+            access,
+            refresh,
+            self.state.cfg.admin_access_secs,
+            self.state.cfg.admin_refresh_secs,
+        )))
+    }
+
+    // ── 管理面：impersonate / token 管理 / 锁定查询 ─────────────────
+
+    async fn impersonate_user(
+        &self,
+        request: Request<ImpersonateUserRequest>,
+    ) -> Result<Response<LoginResponse>, Status> {
+        // 操作者须已登录（宿主管理台的"以该用户身份进入"）。
+        let operator = operator_of(request.metadata());
+        if operator <= 0 {
+            return Err(unauthorized("operator required"));
+        }
+        let req = request.into_inner();
+        let user = sys_users::Entity::find_by_id(req.user_id)
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?
+            .ok_or_else(|| not_found("user"))?;
+        if user.status.as_deref() != Some("NORMAL") {
+            return Err(forbidden("user is not active"));
+        }
+        let mut role_codes = Vec::new();
+        resolve_authority(
+            &self.state.db,
+            user.id,
+            REQUIRED_PERMISSION,
+            &mut role_codes,
+        )
+        .await
+        .map_err(auth_status_err)?;
+        let payload = UserTokenPayload {
+            user_id: user.id,
+            tenant_id: user.tenant_id.unwrap_or(0),
+            username: user.username.clone().unwrap_or_default(),
+            jti: uuid::Uuid::now_v7().to_string(),
+            roles: role_codes,
+            ..Default::default()
+        };
+        let (access, refresh) = self.mint_pair(&payload);
+        let store = self.state.tokens(crate::token::ClientType::Admin);
+        store
+            .add_token_pair(payload.user_id, &payload.jti, &access, refresh.as_deref())
+            .await
+            .map_err(Status::internal)?;
+        tracing::info!(operator, target = req.user_id, reason = %req.reason, "impersonation session minted");
+        Ok(Response::new(login_response(
+            &payload,
+            access,
+            refresh,
+            self.state.cfg.admin_access_secs,
+            self.state.cfg.admin_refresh_secs,
+        )))
+    }
+
+    async fn block_token(
+        &self,
+        request: Request<BlockTokenRequest>,
+    ) -> Result<Response<BlockTokenResponse>, Status> {
+        let req = request.into_inner();
+        let jti = match req.target {
+            Some(auth_v1::block_token_request::Target::Jti(j)) => j,
+            Some(auth_v1::block_token_request::Target::Token(t)) => t,
+            None => return Err(bad("target required")),
+        };
+        let ttl = req.duration.as_ref().map(|d| d.seconds.max(0) as u64);
+        let store = self
+            .state
+            .tokens(crate::token::ClientType::from_i32(req.client_type));
+        store
+            .block_token(&jti, &req.reason, ttl)
+            .await
+            .map_err(Status::internal)?;
+        let blocked_until = ttl.map(|secs| pbjson_types::Timestamp {
+            seconds: store::now().timestamp() + secs as i64,
+            nanos: 0,
+        });
+        Ok(Response::new(BlockTokenResponse { blocked_until }))
+    }
+
+    async fn unblock_token(
+        &self,
+        request: Request<UnblockTokenRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let req = request.into_inner();
+        let jti = match req.target {
+            Some(auth_v1::unblock_token_request::Target::Jti(j)) => j,
+            Some(auth_v1::unblock_token_request::Target::Token(t)) => t,
+            None => return Err(bad("target required")),
+        };
+        let store = self
+            .state
+            .tokens(crate::token::ClientType::from_i32(req.client_type));
+        store.unblock_token(&jti).await.map_err(Status::internal)?;
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    async fn revoke_token_by_id(
+        &self,
+        request: Request<RevokeTokenByIdRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let req = request.into_inner();
+        let store = self.state.tokens(crate::token::ClientType::from_i32(
+            req.client_type.unwrap_or(0),
+        ));
+        store
+            .revoke_by_jti(req.user_id.unwrap_or(0), &req.jti)
+            .await
+            .map_err(Status::internal)?;
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    async fn validate_api_token(
+        &self,
+        request: Request<ValidateApiTokenRequest>,
+    ) -> Result<Response<ValidateApiTokenResponse>, Status> {
+        let req = request.into_inner();
+        let hash = crate::service::oidc_service::sha256_hex(&req.token);
+        let row = sys_api_tokens::Entity::find()
+            .filter(sys_api_tokens::Column::TokenHash.eq(hash))
+            .filter(sys_api_tokens::Column::DeletedAt.is_null())
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        let now = store::now();
+        let hit = row.filter(|r| {
+            r.status.as_deref().unwrap_or("ENABLED") == "ENABLED"
+                && r.expires_at.map(|e| e > now).unwrap_or(true)
+        });
+        Ok(Response::new(ValidateApiTokenResponse {
+            valid: hit.is_some(),
+            payload: None,
+            scopes: hit
+                .and_then(|r| serde_json::from_value::<Vec<String>>(r.scopes).ok())
+                .unwrap_or_default(),
+        }))
+    }
+
+    async fn get_login_lockout(
+        &self,
+        request: Request<GetLoginLockoutRequest>,
+    ) -> Result<Response<GetLoginLockoutResponse>, Status> {
+        let req = request.into_inner();
+        let username = req.username;
+        let ip = req.ip;
+        // 与 BFF login_rate_limiter 同键族（cms:login:fail:*）。
+        let mut conn = self.state.redis.clone();
+        let user_cnt: i64 =
+            redis::AsyncCommands::get(&mut conn, format!("cms:login:fail:user:{}", username))
+                .await
+                .unwrap_or(None)
+                .unwrap_or(0);
+        let ip_cnt: i64 = redis::AsyncCommands::get(&mut conn, format!("cms:login:fail:ip:{}", ip))
+            .await
+            .unwrap_or(None)
+            .unwrap_or(0);
+        let failures = user_cnt.max(ip_cnt);
+        let locked = failures >= LOGIN_FAIL_THRESHOLD;
+        let mut remaining_seconds = 0i32;
+        if locked {
+            let ttl: i64 = redis::AsyncCommands::ttl(
+                &mut self.state.redis.clone(),
+                format!("cms:login:fail:user:{}", username),
+            )
+            .await
+            .unwrap_or(0);
+            remaining_seconds = ttl.max(0) as i32;
+        }
+        Ok(Response::new(GetLoginLockoutResponse {
+            locked,
+            remaining_seconds,
+            failure_count: failures as i32,
+        }))
+    }
+
+    async fn unlock_login_lockout(
+        &self,
+        request: Request<UnlockLoginLockoutRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let req = request.into_inner();
+        let mut conn = self.state.redis.clone();
+        let _: Result<i64, _> = redis::AsyncCommands::del(
+            &mut conn,
+            vec![
+                format!("cms:login:fail:user:{}", req.username),
+                format!("cms:login:fail:ip:{}", req.ip),
+            ],
+        )
+        .await;
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    // register_user / otp / passkey / sessions /
     // trusted-devices / lockout 管理面：随各自批次落地
     //（默认桩 Unimplemented）。
 }
@@ -519,5 +1046,185 @@ impl AuthenticationService {
             .authenticate_token(token)
             .map_err(|_| unauthorized("invalid access token"))?;
         UserTokenPayload::from_claims(&claims).ok_or_else(|| unauthorized("invalid access token"))
+    }
+}
+
+/// 操作者来源 IP（BFF 登录面经 x-forwarded-for 透传；缺省空串）。
+fn client_ip(metadata: &tonic::metadata::MetadataMap) -> &str {
+    metadata
+        .get("x-forwarded-for")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+}
+
+fn normalize_email(email: &str) -> String {
+    email.trim().to_ascii_lowercase()
+}
+
+impl AuthenticationService {
+    /// 账号三定位（邮箱/手机/用户名，fail-closed 空账号）。
+    async fn find_user_by_account(&self, account: &str) -> Result<sys_users::Model, Status> {
+        let account = account.trim();
+        if account.is_empty() {
+            return Err(bad("account required"));
+        }
+        sys_users::Entity::find()
+            .filter(sys_users::Column::DeletedAt.is_null())
+            .filter(
+                Condition::any()
+                    .add(sys_users::Column::Email.eq(account))
+                    .add(sys_users::Column::Mobile.eq(account))
+                    .add(sys_users::Column::Username.eq(account)),
+            )
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?
+            .ok_or_else(|| not_found("user"))
+    }
+
+    /// 注册落户：租户码解析 → 唯一用户名 → NORMAL 用户 + 默认角色
+    /// （REGISTER_DEFAULT_ROLE_CODES 环境变量，缺省 federation:user）
+    /// + USERNAME/EMAIL 凭据行。
+    async fn create_registered_user(
+        &self,
+        tenant_code: &str,
+        username: &str,
+        email: &str,
+        plain_password: &str,
+    ) -> Result<i64, Status> {
+        let tenant_id = if tenant_code.is_empty() {
+            0
+        } else {
+            sys_tenants::Entity::find()
+                .filter(sys_tenants::Column::Code.eq(tenant_code))
+                .filter(sys_tenants::Column::DeletedAt.is_null())
+                .one(&self.state.db)
+                .await
+                .map_err(db_status)?
+                .map(|t| t.id)
+                .unwrap_or(0)
+        };
+        let username = self.unique_username(username).await?;
+        let role_codes: Vec<String> = std::env::var("REGISTER_DEFAULT_ROLE_CODES")
+            .unwrap_or_else(|_| "federation:user".to_string())
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let mut role_ids = Vec::new();
+        for code in &role_codes {
+            if let Some(r) = sys_roles::Entity::find()
+                .filter(sys_roles::Column::Code.eq(code))
+                .filter(sys_roles::Column::DeletedAt.is_null())
+                .one(&self.state.db)
+                .await
+                .map_err(db_status)?
+            {
+                role_ids.push(r.id);
+            }
+        }
+        let user = sys_users::ActiveModel {
+            tenant_id: Set(Some(tenant_id)),
+            username: Set(Some(username.clone())),
+            nickname: Set(Some(username.clone())),
+            email: Set((!email.is_empty()).then(|| email.to_string())),
+            status: Set(Some("NORMAL".to_string())),
+            created_at: Set(Some(store::now())),
+            ..Default::default()
+        };
+        let row = user.insert(&self.state.db).await.map_err(db_status)?;
+        let cred_hash = hash_password(plain_password).map_err(|e| bad(&e))?;
+        let cred = sys_user_credentials::ActiveModel {
+            tenant_id: Set(Some(tenant_id)),
+            user_id: Set(Some(row.id)),
+            identity_type: Set(Some("USERNAME".to_string())),
+            identifier: Set(Some(username.clone())),
+            credential_type: Set(Some("PASSWORD".to_string())),
+            credential: Set(Some(cred_hash.clone())),
+            is_primary: Set(Some(true)),
+            status: Set(Some("ENABLED".to_string())),
+            created_at: Set(Some(store::now())),
+            ..Default::default()
+        };
+        cred.insert(&self.state.db).await.map_err(db_status)?;
+        if !email.is_empty() {
+            let cred = sys_user_credentials::ActiveModel {
+                tenant_id: Set(Some(tenant_id)),
+                user_id: Set(Some(row.id)),
+                identity_type: Set(Some("EMAIL".to_string())),
+                identifier: Set(Some(email.to_string())),
+                credential_type: Set(Some("PASSWORD".to_string())),
+                credential: Set(Some(cred_hash)),
+                is_primary: Set(Some(false)),
+                status: Set(Some("ENABLED".to_string())),
+                created_at: Set(Some(store::now())),
+                ..Default::default()
+            };
+            cred.insert(&self.state.db).await.map_err(db_status)?;
+        }
+        for rid in role_ids {
+            let binding = sys_user_roles::ActiveModel {
+                tenant_id: Set((tenant_id > 0).then_some(tenant_id)),
+                user_id: Set(row.id),
+                role_id: Set(rid),
+                status: Set("ACTIVE".to_string()),
+                source: Set("MANUAL".to_string()),
+                is_primary: Set(false),
+                assigned_at: Set(Some(store::now())),
+                ..Default::default()
+            };
+            binding.insert(&self.state.db).await.map_err(db_status)?;
+        }
+        hook_engine::emit(&self.state, "user.created", tenant_id, 0, row.id);
+        Ok(row.id)
+    }
+
+    /// 用户名唯一化（撞名追加序号，对齐参考 uniqueUsername）。
+    async fn unique_username(&self, base: &str) -> Result<String, Status> {
+        let mut candidate = base.to_string();
+        let mut n = 1;
+        loop {
+            let taken = sys_users::Entity::find()
+                .filter(sys_users::Column::Username.eq(&candidate))
+                .filter(sys_users::Column::DeletedAt.is_null())
+                .one(&self.state.db)
+                .await
+                .map_err(db_status)?;
+            if taken.is_none() {
+                return Ok(candidate);
+            }
+            n += 1;
+            candidate = format!("{base}{n}");
+        }
+    }
+
+    /// 风险观测台账写入（fail-open：任何失败只记日志）。
+    async fn write_risk_event(
+        &self,
+        user_id: i64,
+        username: &str,
+        ip: &str,
+        level: &str,
+        reason: &str,
+    ) {
+        let active = sys_risk_events::ActiveModel {
+            tenant_id: Set(None),
+            user_id: Set((user_id > 0).then_some(user_id)),
+            username: Set(Some(username.to_string())),
+            ip: Set(Some(ip.to_string())),
+            user_agent: Set(None),
+            device_fingerprint: Set(None),
+            level: Set(Some(level.to_string())),
+            score: Set(Some(15)),
+            reason: Set(Some(reason.to_string())),
+            deny: Set(Some(false)),
+            require_mfa: Set(Some(false)),
+            observe_only: Set(Some(true)),
+            created_at: Set(Some(store::now())),
+            ..Default::default()
+        };
+        if let Err(e) = active.insert(&self.state.db).await {
+            tracing::warn!(error = %e, "risk event insert failed");
+        }
     }
 }
