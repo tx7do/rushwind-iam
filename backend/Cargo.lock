@@ -825,6 +825,7 @@ dependencies = [
  "proto",
  "rand 0.9.5",
  "redis",
+ "regex",
  "rushwind-authn",
  "rushwind-authn-jwt",
  "rushwind-bootstrap",

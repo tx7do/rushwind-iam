@@ -50,7 +50,8 @@ use proto::proto::identity::service::v1::{
 };
 use proto::proto::identity::service::v1::{
     org_unit_service_server::OrgUnitServiceServer, position_service_server::PositionServiceServer,
-    tenant_service_server::TenantServiceServer, user_service_server::UserServiceServer,
+    scim_service_server::ScimServiceServer, tenant_service_server::TenantServiceServer,
+    user_service_server::UserServiceServer,
 };
 use proto::proto::internal_message::service::v1::{
     internal_message_category_service_server::InternalMessageCategoryServiceServer,
@@ -58,6 +59,7 @@ use proto::proto::internal_message::service::v1::{
     internal_message_service_server::InternalMessageServiceServer,
 };
 use proto::proto::monitor::service::v1::{
+    consent_service_server::ConsentServiceServer,
     monitor_alert_rule_service_server::MonitorAlertRuleServiceServer,
     recycle_bin_service_server::RecycleBinServiceServer,
 };
@@ -70,8 +72,13 @@ use proto::proto::notification::service::v1::{
 use proto::proto::notification_channel::service::v1::notification_channel_service_server::NotificationChannelServiceServer;
 use proto::proto::permission::service::v1::policy_evaluation_log_service_server::PolicyEvaluationLogServiceServer;
 use proto::proto::permission::service::v1::{
+    dynamic_group_service_server::DynamicGroupServiceServer,
     permission_group_service_server::PermissionGroupServiceServer,
-    permission_service_server::PermissionServiceServer, role_service_server::RoleServiceServer,
+    permission_policy_service_server::PermissionPolicyServiceServer,
+    permission_service_server::PermissionServiceServer,
+    privilege_elevation_service_server::PrivilegeElevationServiceServer,
+    relation_tuple_service_server::RelationTupleServiceServer,
+    role_service_server::RoleServiceServer,
 };
 use proto::proto::resource::service::v1::{
     api_service_server::ApiServiceServer, menu_service_server::MenuServiceServer,
@@ -105,6 +112,25 @@ pub fn registry(state: Arc<AppState>) -> tonic::service::Routes {
         state: Arc::clone(&state),
     };
     let permission_group = PermissionGroupService {
+        state: Arc::clone(&state),
+    };
+    let permission_policy = crate::service::permission_domain_services::PermissionPolicyService {
+        state: Arc::clone(&state),
+    };
+    let relation_tuple = crate::service::permission_domain_services::RelationTupleService {
+        state: Arc::clone(&state),
+    };
+    let privilege_elevation =
+        crate::service::permission_domain_services::PrivilegeElevationService {
+            state: Arc::clone(&state),
+        };
+    let dynamic_group = crate::service::permission_domain_services::DynamicGroupService {
+        state: Arc::clone(&state),
+    };
+    let consent = crate::service::consent_service::ConsentService {
+        state: Arc::clone(&state),
+    };
+    let scim = crate::service::scim_service::ScimService {
         state: Arc::clone(&state),
     };
     let menu = MenuService {
@@ -252,6 +278,12 @@ pub fn registry(state: Arc<AppState>) -> tonic::service::Routes {
         .add_service(RoleServiceServer::new(role))
         .add_service(PermissionServiceServer::new(permission))
         .add_service(PermissionGroupServiceServer::new(permission_group))
+        .add_service(PermissionPolicyServiceServer::new(permission_policy))
+        .add_service(RelationTupleServiceServer::new(relation_tuple))
+        .add_service(PrivilegeElevationServiceServer::new(privilege_elevation))
+        .add_service(DynamicGroupServiceServer::new(dynamic_group))
+        .add_service(ConsentServiceServer::new(consent))
+        .add_service(ScimServiceServer::new(scim))
         .add_service(MenuServiceServer::new(menu))
         .add_service(ApiServiceServer::new(api))
         .add_service(DictTypeServiceServer::new(dict_type))

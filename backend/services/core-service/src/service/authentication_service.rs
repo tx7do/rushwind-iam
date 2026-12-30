@@ -10,20 +10,61 @@
 
 use std::sync::Arc;
 
-use sea_orm::EntityTrait;
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
+    Set,
+};
 use tonic::{Request, Response, Status};
 
 use crate::service::context::bearer_from_metadata;
 use crate::state::{bad, db_status, forbidden, not_found, unauthorized, AppState};
 use store::auth::{resolve_authority, verify_credential, UserTokenPayload};
 use store::entities::sys_users;
+use store::paging::fetch_paged;
 
 use auth_v1::login_request::Identifier;
 use auth_v1::{
-    GetAccessTokensRequest, GetAccessTokensResponse, LoginRequest, LoginResponse, LogoutRequest,
-    ValidateTokenRequest, ValidateTokenResponse, WhoAmIResponse,
+    GetAccessTokensRequest, GetAccessTokensResponse, HookDeliveryItem, ListHookDeliveriesRequest,
+    ListHookDeliveriesResponse, ListOAuthConsentsRequest, ListOAuthConsentsResponse,
+    ListRiskEventsResponse, LoginRequest, LoginResponse, LogoutRequest, OAuthConsentItem,
+    RevokeOAuthConsentRequest, RiskEvent, SendInvitationMailRequest, ValidateTokenRequest,
+    ValidateTokenResponse, WhoAmIResponse,
 };
 use proto::proto::authentication::service::v1 as auth_v1;
+
+fn risk_event_proto(r: store::entities::sys_risk_events::Model) -> RiskEvent {
+    RiskEvent {
+        id: r.id,
+        tenant_id: r.tenant_id.unwrap_or(0),
+        user_id: r.user_id.unwrap_or(0),
+        username: r.username.unwrap_or_default(),
+        ip: r.ip.unwrap_or_default(),
+        user_agent: r.user_agent.unwrap_or_default(),
+        device_fingerprint: r.device_fingerprint.unwrap_or_default(),
+        level: r.level.unwrap_or_default(),
+        score: r.score.unwrap_or(0),
+        reason: r.reason.unwrap_or_default(),
+        deny: r.deny.unwrap_or(false),
+        require_mfa: r.require_mfa.unwrap_or(false),
+        observe_only: r.observe_only.unwrap_or(false),
+        created_at: r.created_at.and_then(crate::state::ts_to_proto),
+    }
+}
+
+fn hook_delivery_proto(r: store::entities::sys_hook_deliveries::Model) -> HookDeliveryItem {
+    HookDeliveryItem {
+        id: r.id,
+        event_type: r.event_type.unwrap_or_default(),
+        action: r.action.unwrap_or_default(),
+        tenant_id: r.tenant_id.unwrap_or(0),
+        actor_id: r.actor_id.unwrap_or(0),
+        subject_id: r.subject_id.unwrap_or(0),
+        success: r.success.unwrap_or(false),
+        error: r.error.unwrap_or_default(),
+        duration_ms: r.duration_ms.unwrap_or(0),
+        created_at: r.created_at.and_then(crate::state::ts_to_proto),
+    }
+}
 
 /// 登录门槛权限码（AGENTS：core 登录链路要求用户角色持有
 /// sys:access_backend，否则 403 insufficient authority）。
@@ -253,8 +294,114 @@ impl auth_v1::authentication_service_server::AuthenticationService for Authentic
         }))
     }
 
-    // register_user / otp / passkey / impersonate / risk / sessions /
-    // trusted-devices / consents / lockout 管理面：随各自批次落地
+    async fn list_risk_events(
+        &self,
+        request: Request<proto::proto::pagination::PagingRequest>,
+    ) -> Result<Response<ListRiskEventsResponse>, Status> {
+        let (rows, total) = fetch_paged(
+            &self.state.db,
+            store::entities::sys_risk_events::Entity::find(),
+            &request.into_inner(),
+        )
+        .await
+        .map_err(|e| Status::internal(e.message))?;
+        Ok(Response::new(ListRiskEventsResponse {
+            total: total as u32,
+            items: rows.into_iter().map(risk_event_proto).collect(),
+        }))
+    }
+
+    async fn list_hook_deliveries(
+        &self,
+        request: Request<ListHookDeliveriesRequest>,
+    ) -> Result<Response<ListHookDeliveriesResponse>, Status> {
+        let req = request.into_inner();
+        let mut q = store::entities::sys_hook_deliveries::Entity::find();
+        if !req.event_type.is_empty() {
+            q = q.filter(store::entities::sys_hook_deliveries::Column::EventType.eq(&req.event_type));
+        }
+        let page = i64::from(req.page.max(1));
+        let size = i64::from(req.page_size.clamp(1, 200));
+        let total = q.clone().count(&self.state.db).await.map_err(db_status)?;
+        let rows = q
+            .order_by_desc(store::entities::sys_hook_deliveries::Column::Id)
+            .offset(Some(((page - 1) * size) as u64))
+            .limit(Some(size as u64))
+            .all(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        Ok(Response::new(ListHookDeliveriesResponse {
+            total: total as i64,
+            items: rows.into_iter().map(hook_delivery_proto).collect(),
+        }))
+    }
+
+    async fn list_o_auth_consents(
+        &self,
+        request: Request<ListOAuthConsentsRequest>,
+    ) -> Result<Response<ListOAuthConsentsResponse>, Status> {
+        let req = request.into_inner();
+        let rows = store::entities::sys_oauth_consents::Entity::find()
+            .filter(store::entities::sys_oauth_consents::Column::UserId.eq(req.user_id))
+            .filter(store::entities::sys_oauth_consents::Column::RevokedAt.is_null())
+            .all(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        // 展示名取应用库（client_id → name/logo）。
+        let apps = store::entities::iam_applications::Entity::find()
+            .all(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        let names: std::collections::HashMap<String, &store::entities::iam_applications::Model> =
+            apps.iter().map(|a| (a.client_id.clone(), a)).collect();
+        let items = rows
+            .into_iter()
+            .map(|c| {
+                let app = names.get(&c.client_id);
+                let fallback = c.client_id.clone();
+                OAuthConsentItem {
+                    client_id: c.client_id,
+                    client_name: app.map(|a| a.name.clone()).unwrap_or(fallback),
+                    scope: c.scope.unwrap_or_default(),
+                    granted_at: c.granted_at.and_then(crate::state::ts_to_proto),
+                }
+            })
+            .collect();
+        Ok(Response::new(ListOAuthConsentsResponse { items }))
+    }
+
+    async fn revoke_o_auth_consent(
+        &self,
+        request: Request<RevokeOAuthConsentRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let req = request.into_inner();
+        let rows = store::entities::sys_oauth_consents::Entity::find()
+            .filter(store::entities::sys_oauth_consents::Column::UserId.eq(req.user_id))
+            .filter(store::entities::sys_oauth_consents::Column::ClientId.eq(&req.client_id))
+            .filter(store::entities::sys_oauth_consents::Column::RevokedAt.is_null())
+            .all(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        for row in rows {
+            let mut active: store::entities::sys_oauth_consents::ActiveModel = row.into();
+            active.revoked_at = Set(Some(store::now()));
+            active.update(&self.state.db).await.map_err(db_status)?;
+        }
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    async fn send_invitation_mail(
+        &self,
+        _request: Request<SendInvitationMailRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        // 邮件通道为外部集成接缝（SMTP 未移植）——邀请 token 由 BFF 返回
+        // 给调用方自行转发；此处记录后直接应答成功。
+        tracing::info!(target: "invitation", "invitation mail requested (mail channel seam)");
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    // register_user / otp / passkey / impersonate / sessions /
+    // trusted-devices / lockout 管理面：随各自批次落地
     //（默认桩 Unimplemented）。
 }
 
