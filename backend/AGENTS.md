@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-RushWind IAM：`go-wind-iam`（Go/Kratos 统一认证中心）的 Rust 复刻版。方法论完全对齐 rushwind-cms 基座——proto 是唯一 API 契约，构建期从契约确定性生成路由表 / 绑定计划 / 服务 trait / 挂载胶水，零手写路由。
+RushWind IAM：RushWind 家族的独立统一认证中心（SSO），标准 OIDC / OAuth 2.0 协议、零适配接入，与 go-wind 生态线上兼容（契约字节一致）。方法论完全对齐 rushwind-cms 基座——proto 是唯一 API 契约，构建期从契约确定性生成路由表 / 绑定计划 / 服务 trait / 挂载胶水，零手写路由。
 
 **核心技术栈**：
 

@@ -1,6 +1,6 @@
 # RushWind IAM
 
-`go-wind-iam`（Go/Kratos 统一认证中心）的 Rust 复刻版。基座方法论对齐 [rushwind-cms](https://github.com/tx7do/rushwind-cms)：proto 契约驱动 + 构建期生成路由/绑定/trait + 瘦 BFF 代理 + 黄金 DDL 引导。
+RushWind 家族的独立统一认证中心（SSO）：标准 OIDC / OAuth 2.0 协议、零适配接入，与 go-wind 生态线上兼容。基座方法论对齐 [rushwind-cms](https://github.com/tx7do/rushwind-cms)：proto 契约驱动 + 构建期生成路由/绑定/trait + 瘦 BFF 代理 + 黄金 DDL 引导。
 
 - 后端规范单一事实源：[backend/AGENTS.md](backend/AGENTS.md)
 - 契约源：`go-wind-iam`（`backend/api/sync-protos.sh` 字节同步 + MANIFEST 校验门）
