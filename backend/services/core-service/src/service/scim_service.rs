@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
-    Set,
+    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set,
 };
 use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status};
@@ -25,12 +25,11 @@ use id_v1::{
     CreateScimTokenResponse, CreateScimUserRequest, DeleteProvisionTargetRequest,
     DeleteScimGroupRequest, DeleteScimTokenRequest, DeleteScimUserRequest, GetScimGroupRequest,
     GetScimUserRequest, ListProvisionTargetsRequest, ListProvisionTargetsResponse,
-    ListScimGroupsRequest,
-    ListScimGroupsResponse, ListScimTokensResponse, ListScimUsersRequest, ListScimUsersResponse,
-    ProvisionTarget, PushAllToTargetRequest, PushGroupToTargetsRequest, PushProvisionResponse,
-    PushUserToTargetsRequest, ScimGroup, ScimToken, ScimUser, SetProvisionTargetEnabledRequest,
-    SetScimTokenEnabledRequest, UpdateScimGroupRequest, UpdateScimUserRequest,
-    VerifyScimTokenRequest, VerifyScimTokenResponse,
+    ListScimGroupsRequest, ListScimGroupsResponse, ListScimTokensResponse, ListScimUsersRequest,
+    ListScimUsersResponse, ProvisionTarget, PushAllToTargetRequest, PushGroupToTargetsRequest,
+    PushProvisionResponse, PushUserToTargetsRequest, ScimGroup, ScimToken, ScimUser,
+    SetProvisionTargetEnabledRequest, SetScimTokenEnabledRequest, UpdateScimGroupRequest,
+    UpdateScimUserRequest, VerifyScimTokenRequest, VerifyScimTokenResponse,
 };
 use proto::proto::identity::service::v1 as id_v1;
 
@@ -99,11 +98,7 @@ fn user_to_scim(
     }
 }
 
-fn org_to_scim(
-    o: sys_org_units::Model,
-    external: &str,
-    member_ids: Vec<String>,
-) -> ScimGroup {
+fn org_to_scim(o: sys_org_units::Model, external: &str, member_ids: Vec<String>) -> ScimGroup {
     ScimGroup {
         id: o.id.to_string(),
         external_id: external.to_string(),
@@ -283,16 +278,13 @@ impl ScimServiceTrait for ScimService {
         request: Request<ListScimUsersRequest>,
     ) -> Result<Response<ListScimUsersResponse>, Status> {
         let req = request.into_inner();
-        let mut q = sys_users::Entity::find()
-            .filter(sys_users::Column::DeletedAt.is_null());
+        let mut q = sys_users::Entity::find().filter(sys_users::Column::DeletedAt.is_null());
         if req.tenant_id > 0 {
             q = q.filter(sys_users::Column::TenantId.eq(req.tenant_id));
         }
         if let Some((field, value)) = Self::parse_filter(&req.filter) {
             q = match field.as_str() {
-                "username" | "user_name" => {
-                    q.filter(sys_users::Column::Username.eq(value))
-                }
+                "username" | "user_name" => q.filter(sys_users::Column::Username.eq(value)),
                 "email" => q.filter(sys_users::Column::Email.eq(value)),
                 _ => q,
             };
@@ -338,12 +330,7 @@ impl ScimServiceTrait for ScimService {
             .ok_or_else(|| not_found("scim user"))?;
         let ext = self.external_rows(req.tenant_id).await;
         let external = external_id_of(&ext, "USER", uid);
-        Ok(Response::new(user_to_scim(
-            row,
-            &external,
-            None,
-            None,
-        )))
+        Ok(Response::new(user_to_scim(row, &external, None, None)))
     }
 
     async fn create_scim_user(
@@ -360,7 +347,9 @@ impl ScimServiceTrait for ScimService {
             nickname: Set((!user.display_name.is_empty()).then_some(user.display_name.clone())),
             email: Set((!user.email.is_empty()).then_some(user.email.clone())),
             mobile: Set((!user.mobile.is_empty()).then_some(user.mobile.clone())),
-            status: Set(Some(if user.active { "NORMAL" } else { "DISABLED" }.to_string())),
+            status: Set(Some(
+                if user.active { "NORMAL" } else { "DISABLED" }.to_string(),
+            )),
             created_at: Set(Some(store::now())),
             ..Default::default()
         };
@@ -407,7 +396,9 @@ impl ScimServiceTrait for ScimService {
         if !user.mobile.is_empty() {
             active.mobile = Set(Some(user.mobile.clone()));
         }
-        active.status = Set(Some(if user.active { "NORMAL" } else { "DISABLED" }.to_string()));
+        active.status = Set(Some(
+            if user.active { "NORMAL" } else { "DISABLED" }.to_string(),
+        ));
         active.updated_at = Set(Some(store::now()));
         let updated = active.update(&self.state.db).await.map_err(db_status)?;
         if !user.external_id.is_empty() {
@@ -449,8 +440,8 @@ impl ScimServiceTrait for ScimService {
         request: Request<ListScimGroupsRequest>,
     ) -> Result<Response<ListScimGroupsResponse>, Status> {
         let req = request.into_inner();
-        let mut q = sys_org_units::Entity::find()
-            .filter(sys_org_units::Column::DeletedAt.is_null());
+        let mut q =
+            sys_org_units::Entity::find().filter(sys_org_units::Column::DeletedAt.is_null());
         if req.tenant_id > 0 {
             q = q.filter(sys_org_units::Column::TenantId.eq(req.tenant_id));
         }
@@ -540,7 +531,11 @@ impl ScimServiceTrait for ScimService {
             self.upsert_external_id(req.tenant_id, "GROUP", row.id, &group.external_id)
                 .await;
         }
-        Ok(Response::new(org_to_scim(row, &group.external_id, Vec::new())))
+        Ok(Response::new(org_to_scim(
+            row,
+            &group.external_id,
+            Vec::new(),
+        )))
     }
 
     async fn update_scim_group(

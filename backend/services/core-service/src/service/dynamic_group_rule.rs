@@ -75,7 +75,9 @@ pub fn parse_rule(raw: &str) -> Result<DynamicGroupRule, String> {
     let mut conditions = Vec::new();
     if let Some(arr) = obj.get("conditions").and_then(|c| c.as_array()) {
         for (i, item) in arr.iter().enumerate() {
-            let c = item.as_object().ok_or(format!("condition[{i}] not an object"))?;
+            let c = item
+                .as_object()
+                .ok_or(format!("condition[{i}] not an object"))?;
             let field = c
                 .get("field")
                 .and_then(|f| f.as_str())

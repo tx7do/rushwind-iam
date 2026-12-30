@@ -24,7 +24,7 @@ use proto::proto::identity::service::v1 as identity_v1;
 
 /// entity → proto（显式字段映射；enrichment 列表字段留默认——由调用方
 /// 按需的聚合查询填充）。
-fn user_proto(r: sys_users::Model) -> User {
+pub(crate) fn user_proto(r: sys_users::Model) -> User {
     User {
         id: Some(r.id),
         tenant_id: r.tenant_id,

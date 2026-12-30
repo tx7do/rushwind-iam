@@ -228,6 +228,22 @@ pub fn build_router(state: Arc<AppState>) -> axum::Router {
         mount_role_service => Arc::new(proxies::RoleProxy { state: Arc::clone(&state) }),
         mount_tenant_service => Arc::new(proxies::TenantProxy { state: Arc::clone(&state) }),
         mount_user_service => Arc::new(proxies::UserProxy { state: Arc::clone(&state) }),
+        mount_user_profile_service => Arc::new(proxies::UserProfileProxy { state: Arc::clone(&state) }),
+        mount_tenant_config_service => Arc::new(proxies::TenantConfigProxy { state: Arc::clone(&state) }),
+        mount_permission_policy_service => Arc::new(proxies::PermissionPolicyProxy { state: Arc::clone(&state) }),
+        mount_dynamic_group_service => Arc::new(proxies::DynamicGroupProxy { state: Arc::clone(&state) }),
+        mount_privilege_elevation_service => Arc::new(proxies::PrivilegeElevationProxy { state: Arc::clone(&state) }),
+        mount_relation_tuple_service => Arc::new(proxies::RelationTupleProxy { state: Arc::clone(&state) }),
+        mount_risk_event_service => Arc::new(proxies::RiskEventProxy { state: Arc::clone(&state) }),
+        mount_scim_token_service => Arc::new(proxies::ScimTokenProxy { state: Arc::clone(&state) }),
+        mount_federation_service => Arc::new(proxies::FederationProxy { state: Arc::clone(&state) }),
+        mount_directory_sync_service => Arc::new(proxies::DirectorySyncProxy { state: Arc::clone(&state) }),
+        mount_monitor_alert_rule_service => Arc::new(proxies::MonitorAlertRuleProxy { state: Arc::clone(&state) }),
+        mount_hook_service => Arc::new(crate::services::hand_faces::HookProxy { state: Arc::clone(&state) }),
+        mount_invitation_service => Arc::new(crate::services::hand_faces::InvitationProxy { state: Arc::clone(&state) }),
+        mount_password_policy_service => Arc::new(crate::services::hand_faces::PasswordPolicyProxy { state: Arc::clone(&state) }),
+        mount_risk_policy_service => Arc::new(crate::services::hand_faces::RiskPolicyProxy { state: Arc::clone(&state) }),
+        mount_periodic_task_service => Arc::new(crate::services::hand_faces::PeriodicProxy { state: Arc::clone(&state) }),
     );
 
     // 装载时序（AGENTS §8）：启动即推送契约语料（sync → 模板收敛）→

@@ -144,6 +144,84 @@ passthrough_proxy! {
 }
 
 passthrough_proxy! {
+    /// The pass-through proxy of `DirectorySyncServiceHandlers`.
+    proto::gen_admin::services::DirectorySyncServiceHandlers for DirectorySyncProxy {
+        client: identity_v1::directory_sync_service_client::DirectorySyncServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            hand list_directory_connectors(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::ListDirectoryConnectorsResponse => dir_list_connectors,
+            hand sync_directory(proto::proto::admin::service::v1::SyncDirectoryRequest)
+                -> proto::proto::admin::service::v1::SyncDirectoryResponse => dir_sync,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `DynamicGroupServiceHandlers`.
+    proto::gen_admin::services::DynamicGroupServiceHandlers for DynamicGroupProxy {
+        client: permission_v1::dynamic_group_service_client::DynamicGroupServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> permission_v1::ListDynamicGroupResponse,
+            pass get(permission_v1::GetDynamicGroupRequest) -> permission_v1::DynamicGroup,
+            pass create(permission_v1::CreateDynamicGroupRequest) -> pbjson_types::Empty,
+            pass update(permission_v1::UpdateDynamicGroupRequest) -> pbjson_types::Empty,
+            pass delete(permission_v1::DeleteDynamicGroupRequest) -> pbjson_types::Empty,
+            pass reconcile(permission_v1::ReconcileDynamicGroupRequest)
+                -> permission_v1::ReconcileDynamicGroupResponse,
+            pass reconcile_all(permission_v1::ReconcileAllDynamicGroupsRequest)
+                -> permission_v1::ReconcileAllDynamicGroupsResponse,
+            pass preview(permission_v1::PreviewDynamicGroupRequest)
+                -> permission_v1::PreviewDynamicGroupResponse,
+            pass list_groups_for_user(permission_v1::ListDynamicGroupsForUserRequest)
+                -> permission_v1::ListDynamicGroupsForUserResponse,
+            pass reconcile_user(permission_v1::ReconcileDynamicGroupUserRequest)
+                -> permission_v1::ReconcileDynamicGroupUserResponse,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `FederationServiceHandlers`.
+    proto::gen_admin::services::FederationServiceHandlers for FederationProxy {
+        client: identity_v1::federation_service_client::FederationServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            hand list_enabled_providers(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::ListProvidersResponse => fed_list_enabled_providers,
+            hand authorize(proto::proto::admin::service::v1::AuthorizeFederationRequest)
+                -> proto::proto::admin::service::v1::AuthorizeFederationResponse => fed_authorize,
+            hand callback(proto::proto::admin::service::v1::FederationCallbackRequest)
+                -> proto::proto::admin::service::v1::FederationCallbackResponse => fed_callback,
+            hand callback_get(proto::proto::admin::service::v1::FederationCallbackRequest)
+                -> proto::proto::admin::service::v1::FederationCallbackResponse => fed_callback,
+            hand list_providers(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::ListProvidersResponse => fed_list_providers,
+            hand create_provider(proto::proto::admin::service::v1::CreateProviderRequest)
+                -> proto::proto::admin::service::v1::IdentityProvider => fed_create_provider,
+            hand update_provider(proto::proto::admin::service::v1::UpdateProviderRequest)
+                -> proto::proto::admin::service::v1::IdentityProvider => fed_update_provider,
+            hand delete_provider(proto::proto::admin::service::v1::DeleteProviderRequest)
+                -> pbjson_types::Empty => fed_delete_provider,
+            hand list_provider_identities(
+                proto::proto::admin::service::v1::ListProviderIdentitiesRequest
+            ) -> proto::proto::admin::service::v1::ListUserIdentitiesResponse => fed_list_provider_identities,
+            hand list_my_identities(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::ListUserIdentitiesResponse => fed_list_my_identities,
+            hand unlink_my_identity(proto::proto::admin::service::v1::UnlinkIdentityRequest)
+                -> pbjson_types::Empty => fed_unlink_my_identity,
+        ]
+    }
+}
+
+passthrough_proxy! {
     /// The pass-through proxy of `InternalMessageCategoryServiceHandlers`.
     proto::gen_admin::services::InternalMessageCategoryServiceHandlers
         for InternalMessageCategoryProxy {
@@ -295,6 +373,28 @@ passthrough_proxy! {
                 -> authentication_v1::StartMfaChallengeResponse,
             stub verify_m_f_a_challenge(authentication_v1::VerifyMfaChallengeRequest)
                 -> authentication_v1::VerifyMfaChallengeResponse,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `MonitorAlertRuleServiceHandlers`.
+    proto::gen_admin::services::MonitorAlertRuleServiceHandlers for MonitorAlertRuleProxy {
+        client: monitor_v1::monitor_alert_rule_service_client::MonitorAlertRuleServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            hand list(pagination::PagingRequest)
+                -> proto::proto::admin::service::v1::ListMonitorAlertRulesResponse => alert_list,
+            hand create(proto::proto::admin::service::v1::CreateMonitorAlertRuleRequest)
+                -> proto::proto::admin::service::v1::MonitorAlertRule => alert_create,
+            hand update(proto::proto::admin::service::v1::UpdateMonitorAlertRuleRequest)
+                -> pbjson_types::Empty => alert_update,
+            hand delete(proto::proto::admin::service::v1::DeleteMonitorAlertRuleRequest)
+                -> pbjson_types::Empty => alert_delete,
+            hand status(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::EvaluateMonitorMetricsResponse => alert_status,
         ]
     }
 }
@@ -472,6 +572,23 @@ passthrough_proxy! {
 }
 
 passthrough_proxy! {
+    /// The pass-through proxy of `PermissionPolicyServiceHandlers`.
+    proto::gen_admin::services::PermissionPolicyServiceHandlers for PermissionPolicyProxy {
+        client: permission_v1::permission_policy_service_client::PermissionPolicyServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> permission_v1::ListPermissionPolicyResponse,
+            pass get(permission_v1::GetPermissionPolicyRequest) -> permission_v1::PermissionPolicy,
+            pass create(permission_v1::CreatePermissionPolicyRequest) -> pbjson_types::Empty,
+            pass update(permission_v1::UpdatePermissionPolicyRequest) -> pbjson_types::Empty,
+            pass delete(permission_v1::DeletePermissionPolicyRequest) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
     /// The pass-through proxy of `PermissionServiceHandlers`.
     proto::gen_admin::services::PermissionServiceHandlers for PermissionProxy {
         client: permission_v1::permission_service_client::PermissionServiceClient<
@@ -521,6 +638,29 @@ passthrough_proxy! {
 }
 
 passthrough_proxy! {
+    /// The pass-through proxy of `PrivilegeElevationServiceHandlers`.
+    proto::gen_admin::services::PrivilegeElevationServiceHandlers for PrivilegeElevationProxy {
+        client: permission_v1::privilege_elevation_service_client::PrivilegeElevationServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> permission_v1::ListPrivilegeElevationResponse,
+            pass get(permission_v1::GetPrivilegeElevationRequest)
+                -> permission_v1::PrivilegeElevation,
+            pass create(permission_v1::CreatePrivilegeElevationRequest)
+                -> permission_v1::PrivilegeElevation,
+            pass approve(permission_v1::ApprovePrivilegeElevationRequest) -> pbjson_types::Empty,
+            pass revoke(permission_v1::RevokePrivilegeElevationRequest) -> pbjson_types::Empty,
+            pass list_active_for_user(permission_v1::ListActivePrivilegeElevationsRequest)
+                -> permission_v1::ListPrivilegeElevationResponse,
+            pass expire(permission_v1::ExpirePrivilegeElevationsRequest)
+                -> permission_v1::ExpirePrivilegeElevationsResponse,
+        ]
+    }
+}
+
+passthrough_proxy! {
     /// The pass-through proxy of `RecycleBinServiceHandlers`.
     proto::gen_admin::services::RecycleBinServiceHandlers for RecycleBinProxy {
         client: monitor_v1::recycle_bin_service_client::RecycleBinServiceClient<
@@ -539,6 +679,44 @@ passthrough_proxy! {
 }
 
 passthrough_proxy! {
+    /// The pass-through proxy of `RelationTupleServiceHandlers`.
+    proto::gen_admin::services::RelationTupleServiceHandlers for RelationTupleProxy {
+        client: permission_v1::relation_tuple_service_client::RelationTupleServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass list(pagination::PagingRequest) -> permission_v1::ListRelationTupleResponse,
+            pass get(permission_v1::GetRelationTupleRequest) -> permission_v1::RelationTuple,
+            pass create(permission_v1::CreateRelationTupleRequest) -> pbjson_types::Empty,
+            pass update(permission_v1::UpdateRelationTupleRequest) -> pbjson_types::Empty,
+            pass delete(permission_v1::DeleteRelationTupleRequest) -> pbjson_types::Empty,
+            pass check(permission_v1::CheckRelationTupleRequest)
+                -> permission_v1::CheckRelationTupleResponse,
+            pass bulk_write(permission_v1::BulkWriteRelationTuplesRequest)
+                -> permission_v1::BulkWriteRelationTuplesResponse,
+            pass export(pbjson_types::Empty) -> permission_v1::ExportRelationTuplesResponse,
+            pass list_users_for_object(permission_v1::ListUsersForObjectRequest)
+                -> permission_v1::ListUsersForObjectResponse,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `RiskEventServiceHandlers`.
+    proto::gen_admin::services::RiskEventServiceHandlers for RiskEventProxy {
+        client: authentication_v1::authentication_service_client::AuthenticationServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            renamed list(pagination::PagingRequest)
+                -> authentication_v1::ListRiskEventsResponse => list_risk_events,
+        ]
+    }
+}
+
+passthrough_proxy! {
     /// The pass-through proxy of `RoleServiceHandlers`.
     proto::gen_admin::services::RoleServiceHandlers for RoleProxy {
         client: permission_v1::role_service_client::RoleServiceClient<tonic::transport::Channel>,
@@ -549,6 +727,39 @@ passthrough_proxy! {
             pass create(permission_v1::CreateRoleRequest) -> pbjson_types::Empty,
             pass update(permission_v1::UpdateRoleRequest) -> pbjson_types::Empty,
             pass delete(permission_v1::DeleteRoleRequest) -> pbjson_types::Empty,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `ScimTokenServiceHandlers`.
+    proto::gen_admin::services::ScimTokenServiceHandlers for ScimTokenProxy {
+        client: identity_v1::scim_service_client::ScimServiceClient<tonic::transport::Channel>,
+        behaviors: behaviors,
+        methods: [
+            hand create_scim_token(proto::proto::admin::service::v1::CreateScimTokenRequest)
+                -> proto::proto::admin::service::v1::CreateScimTokenResponse => scim_create_token,
+            hand list_scim_tokens(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::ListScimTokensResponse => scim_list_tokens,
+            hand delete_scim_token(proto::proto::admin::service::v1::DeleteScimTokenRequest)
+                -> pbjson_types::Empty => scim_delete_token,
+            hand create_provision_target(
+                proto::proto::admin::service::v1::CreateProvisionTargetRequest
+            ) -> proto::proto::admin::service::v1::ProvisionTarget => scim_create_target,
+            hand list_provision_targets(pbjson_types::Empty)
+                -> proto::proto::admin::service::v1::ListProvisionTargetsResponse => scim_list_targets,
+            hand delete_provision_target(
+                proto::proto::admin::service::v1::DeleteProvisionTargetRequest
+            ) -> pbjson_types::Empty => scim_delete_target,
+            hand set_provision_target_enabled(
+                proto::proto::admin::service::v1::SetProvisionTargetEnabledRequest
+            ) -> pbjson_types::Empty => scim_set_target_enabled,
+            hand push_user_to_targets(proto::proto::admin::service::v1::PushUserToTargetsRequest)
+                -> proto::proto::admin::service::v1::PushProvisionResponse => scim_push_user,
+            hand push_group_to_targets(proto::proto::admin::service::v1::PushGroupToTargetsRequest)
+                -> proto::proto::admin::service::v1::PushProvisionResponse => scim_push_group,
+            hand push_all_to_target(proto::proto::admin::service::v1::PushAllToTargetRequest)
+                -> proto::proto::admin::service::v1::PushProvisionResponse => scim_push_all,
         ]
     }
 }
@@ -615,6 +826,22 @@ passthrough_proxy! {
 }
 
 passthrough_proxy! {
+    /// The pass-through proxy of `TenantConfigServiceHandlers`.
+    proto::gen_admin::services::TenantConfigServiceHandlers for TenantConfigProxy {
+        client: identity_v1::tenant_config_service_client::TenantConfigServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass export_tenant_config(identity_v1::ExportTenantConfigRequest)
+                -> identity_v1::TenantConfigExport,
+            pass import_tenant_config(identity_v1::ImportTenantConfigRequest)
+                -> identity_v1::ImportTenantConfigResponse,
+        ]
+    }
+}
+
+passthrough_proxy! {
     /// The pass-through proxy of `TenantServiceHandlers`.
     proto::gen_admin::services::TenantServiceHandlers for TenantProxy {
         client: identity_v1::tenant_service_client::TenantServiceClient<tonic::transport::Channel>,
@@ -631,6 +858,36 @@ passthrough_proxy! {
                 -> identity_v1::TenantExistsResponse,
             stub get_branding(proto::proto::admin::service::v1::GetBrandingRequest)
                 -> proto::proto::admin::service::v1::BrandingResponse,
+        ]
+    }
+}
+
+passthrough_proxy! {
+    /// The pass-through proxy of `UserProfileServiceHandlers`.
+    proto::gen_admin::services::UserProfileServiceHandlers for UserProfileProxy {
+        client: identity_v1::user_profile_service_client::UserProfileServiceClient<
+            tonic::transport::Channel,
+        >,
+        behaviors: behaviors,
+        methods: [
+            pass get_user(pbjson_types::Empty) -> identity_v1::User,
+            pass update_user(identity_v1::UpdateUserRequest) -> pbjson_types::Empty,
+            hand change_password(identity_v1::ChangePasswordRequest)
+                -> pbjson_types::Empty => profile_change_password,
+            hand upload_avatar(identity_v1::UploadAvatarRequest)
+                -> identity_v1::UploadAvatarResponse => profile_seam,
+            hand delete_avatar(pbjson_types::Empty) -> pbjson_types::Empty => profile_seam,
+            hand bind_contact(identity_v1::BindContactRequest)
+                -> pbjson_types::Empty => profile_seam,
+            hand verify_contact(identity_v1::VerifyContactRequest)
+                -> pbjson_types::Empty => profile_seam,
+            hand close_account(identity_v1::CloseAccountRequest)
+                -> pbjson_types::Empty => profile_close_account,
+            hand list_my_authorized_apps(pbjson_types::Empty)
+                -> proto::proto::monitor::service::v1::ListMyAuthorizedAppsResponse => profile_list_my_authorized_apps,
+            hand revoke_my_authorized_app(
+                proto::proto::monitor::service::v1::RevokeMyAuthorizedAppRequest
+            ) -> pbjson_types::Empty => profile_revoke_my_authorized_app,
         ]
     }
 }

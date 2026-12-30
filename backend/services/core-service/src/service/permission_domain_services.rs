@@ -165,7 +165,9 @@ pub struct PermissionPolicyService {
 }
 
 #[async_trait::async_trait]
-impl perm_v1::permission_policy_service_server::PermissionPolicyService for PermissionPolicyService {
+impl perm_v1::permission_policy_service_server::PermissionPolicyService
+    for PermissionPolicyService
+{
     async fn list(
         &self,
         request: Request<proto::proto::pagination::PagingRequest>,
@@ -212,24 +214,23 @@ impl perm_v1::permission_policy_service_server::PermissionPolicyService for Perm
         let active = sys_permission_policies::ActiveModel {
             permission_id: Set(data.permission_id.unwrap_or(0)),
             policy_engine: Set(engine_to_str(data.policy_engine.unwrap_or(0)).to_string()),
-            definition: Set(
-                data.definition
-                    .as_deref()
-                    .and_then(|s| serde_json::from_str(s).ok()),
-            ),
+            definition: Set(data
+                .definition
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())),
             version: Set(i64::from(data.version.unwrap_or(1))),
             eval_order: Set(i64::from(data.eval_order.unwrap_or(0))),
             cache_ttl: Set(i64::from(data.cache_ttl.unwrap_or(0))),
-            status: Set(
-                if data.status.unwrap_or(perm_v1::permission_policy::Status::Off as i32)
-                    == perm_v1::permission_policy::Status::On as i32
-                {
-                    "ON"
-                } else {
-                    "OFF"
-                }
-                .to_string(),
-            ),
+            status: Set(if data
+                .status
+                .unwrap_or(perm_v1::permission_policy::Status::Off as i32)
+                == perm_v1::permission_policy::Status::On as i32
+            {
+                "ON"
+            } else {
+                "OFF"
+            }
+            .to_string()),
             created_by: Set((operator > 0).then_some(operator)),
             created_at: Set(Some(store::now())),
             ..Default::default()
@@ -247,7 +248,9 @@ impl perm_v1::permission_policy_service_server::PermissionPolicyService for Perm
         let data = req
             .data
             .ok_or_else(|| Status::invalid_argument("data required"))?;
-        let id = data.id.ok_or_else(|| Status::invalid_argument("id required"))?;
+        let id = data
+            .id
+            .ok_or_else(|| Status::invalid_argument("id required"))?;
         let row = sys_permission_policies::Entity::find_by_id(id)
             .one(&self.state.db)
             .await
@@ -363,11 +366,9 @@ impl perm_v1::relation_tuple_service_server::RelationTupleService for RelationTu
             user: Set(data.user.clone().unwrap_or_default()),
             tenant_id: Set(data.tenant_id),
             status: Set(data.status.unwrap_or(1).to_string()),
-            created_by: Set(
-                (operator > 0)
-                    .then_some(operator)
-                    .or(data.created_by.and_then(|s| s.parse().ok())),
-            ),
+            created_by: Set((operator > 0)
+                .then_some(operator)
+                .or(data.created_by.and_then(|s| s.parse().ok()))),
             created_at: Set(Some(store::now())),
             ..Default::default()
         };
@@ -384,7 +385,9 @@ impl perm_v1::relation_tuple_service_server::RelationTupleService for RelationTu
         let data = req
             .data
             .ok_or_else(|| Status::invalid_argument("data required"))?;
-        let id = data.id.ok_or_else(|| Status::invalid_argument("id required"))?;
+        let id = data
+            .id
+            .ok_or_else(|| Status::invalid_argument("id required"))?;
         let row = sys_relation_tuples::Entity::find_by_id(id)
             .one(&self.state.db)
             .await
@@ -455,7 +458,8 @@ impl perm_v1::relation_tuple_service_server::RelationTupleService for RelationTu
         let mut written = 0i32;
         let mut skipped = 0i32;
         for item in req.items {
-            let (Some(object), Some(relation), Some(user)) = (item.object, item.relation, item.user)
+            let (Some(object), Some(relation), Some(user)) =
+                (item.object, item.relation, item.user)
             else {
                 skipped += 1;
                 continue;
@@ -478,11 +482,9 @@ impl perm_v1::relation_tuple_service_server::RelationTupleService for RelationTu
                 user: Set(user),
                 tenant_id: Set(item.tenant_id),
                 status: Set(item.status.unwrap_or(1).to_string()),
-                created_by: Set(
-                (operator > 0)
+                created_by: Set((operator > 0)
                     .then_some(operator)
-                    .or(item.created_by.and_then(|s| s.parse().ok())),
-            ),
+                    .or(item.created_by.and_then(|s| s.parse().ok()))),
                 created_at: Set(Some(store::now())),
                 ..Default::default()
             };
@@ -683,15 +685,21 @@ impl perm_v1::privilege_elevation_service_server::PrivilegeElevationService
             tenant_id: Set(data.tenant_id),
             user_id: Set(Some(user_id)),
             role_id: Set(Some(role_id)),
-            status: Set(Some(if require_approval { "PENDING" } else { "APPROVED" }.to_string())),
+            status: Set(Some(
+                if require_approval {
+                    "PENDING"
+                } else {
+                    "APPROVED"
+                }
+                .to_string(),
+            )),
             reason: Set(data.reason),
             approve_comment: Set(None),
             approver_id: Set(None),
             approved_at: Set((!require_approval).then_some(now)),
             start_at: Set((!require_approval).then_some(now)),
             expires_at: Set(
-                (!require_approval)
-                    .then(|| now + chrono::Duration::minutes(i64::from(minutes))),
+                (!require_approval).then(|| now + chrono::Duration::minutes(i64::from(minutes)))
             ),
             duration_minutes: Set(Some(minutes)),
             require_approval: Set(Some(require_approval)),
@@ -1054,9 +1062,11 @@ impl DynamicGroupService {
         prune: bool,
     ) -> Result<perm_v1::ReconcileDynamicGroupResponse, Status> {
         let rule_raw = group.rule.clone().unwrap_or_default();
-        let rule =
-            parse_rule(&rule_raw).map_err(|e| Status::invalid_argument(format!("invalid rule: {e}")))?;
-        let mut users = self.load_eval_users(group.tenant_id.unwrap_or(0), None).await?;
+        let rule = parse_rule(&rule_raw)
+            .map_err(|e| Status::invalid_argument(format!("invalid rule: {e}")))?;
+        let mut users = self
+            .load_eval_users(group.tenant_id.unwrap_or(0), None)
+            .await?;
         self.inject_group_codes(&mut users).await;
         let matched: Vec<i64> = users
             .iter()
@@ -1169,7 +1179,9 @@ impl perm_v1::dynamic_group_service_server::DynamicGroupService for DynamicGroup
         let data = req
             .data
             .ok_or_else(|| Status::invalid_argument("data required"))?;
-        let id = data.id.ok_or_else(|| Status::invalid_argument("id required"))?;
+        let id = data
+            .id
+            .ok_or_else(|| Status::invalid_argument("id required"))?;
         if let Some(rule) = data.rule.as_deref() {
             parse_rule(rule).map_err(Status::invalid_argument)?;
         }
@@ -1269,7 +1281,9 @@ impl perm_v1::dynamic_group_service_server::DynamicGroupService for DynamicGroup
     ) -> Result<Response<perm_v1::PreviewDynamicGroupResponse>, Status> {
         let req = request.into_inner();
         let rule = parse_rule(&req.rule).map_err(Status::invalid_argument)?;
-        let mut users = self.load_eval_users(req.tenant_id.unwrap_or(0), None).await?;
+        let mut users = self
+            .load_eval_users(req.tenant_id.unwrap_or(0), None)
+            .await?;
         self.inject_group_codes(&mut users).await;
         let ids: Vec<i64> = users
             .iter()

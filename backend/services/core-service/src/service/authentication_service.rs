@@ -11,8 +11,8 @@
 use std::sync::Arc;
 
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
-    Set,
+    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set,
 };
 use tonic::{Request, Response, Status};
 
@@ -318,7 +318,9 @@ impl auth_v1::authentication_service_server::AuthenticationService for Authentic
         let req = request.into_inner();
         let mut q = store::entities::sys_hook_deliveries::Entity::find();
         if !req.event_type.is_empty() {
-            q = q.filter(store::entities::sys_hook_deliveries::Column::EventType.eq(&req.event_type));
+            q = q.filter(
+                store::entities::sys_hook_deliveries::Column::EventType.eq(&req.event_type),
+            );
         }
         let page = i64::from(req.page.max(1));
         let size = i64::from(req.page_size.clamp(1, 200));

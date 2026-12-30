@@ -12,6 +12,9 @@
 use std::sync::Arc;
 
 use proto::gen_admin::routes::ROUTES;
+use proto::proto::authentication::service::v1 as auth_v1;
+use proto::proto::identity::service::v1 as id_v1;
+use proto::proto::monitor::service::v1 as mon_v1;
 use proto::proto::monitor::service::v1 as monitor_v1;
 use proto::proto::resource::service::v1 as resource_v1;
 use rushwind_http_binding::ctx::RequestContext as Ctx;
@@ -405,17 +408,869 @@ pub async fn revoke_user_trusted_devices(
 }
 
 pub async fn list_my_consents(
-    _state: &Arc<AppState>,
-    _ctx: &Ctx,
+    state: &Arc<AppState>,
+    ctx: &Ctx,
     _req: pbjson_types::Empty,
 ) -> Result<admin_v1::ListConsentsResponse, StatusError> {
-    Ok(Default::default())
+    let mut core = auth_v1::authentication_service_client::AuthenticationServiceClient::new(
+        state.core_channel.clone(),
+    );
+    let resp = core
+        .list_o_auth_consents(crate::services::with_operator(
+            ctx,
+            auth_v1::ListOAuthConsentsRequest {
+                user_id: operator_uid(ctx),
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::ListConsentsResponse {
+        items: resp
+            .items
+            .into_iter()
+            .map(|c| admin_v1::Consent {
+                client_id: c.client_id,
+                client_name: c.client_name,
+                scope: c.scope,
+                granted_at: c.granted_at,
+            })
+            .collect(),
+    })
 }
 
 pub async fn revoke_my_consent(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::RevokeConsentRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core = auth_v1::authentication_service_client::AuthenticationServiceClient::new(
+        state.core_channel.clone(),
+    );
+    core.revoke_o_auth_consent(crate::services::with_operator(
+        ctx,
+        auth_v1::RevokeOAuthConsentRequest {
+            user_id: operator_uid(ctx),
+            client_id: req.id,
+        },
+    ))
+    .await
+    .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}
+
+// ── 操作者元数据助手 ────────────────────────────────────────────────
+
+/// ctx claims 里的操作者 uid（0 = 系统）。
+pub fn operator_uid(ctx: &Ctx) -> i64 {
+    ctx.claims
+        .as_ref()
+        .and_then(|c| c.get("uid"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0)
+}
+
+fn operator_tenant(ctx: &Ctx) -> i64 {
+    ctx.claims
+        .as_ref()
+        .and_then(|c| c.get("tid"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0)
+}
+
+// ── UserProfile 手写面（域 UserCredential/Consent/UserService 组合）──
+
+pub async fn profile_list_my_authorized_apps(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    _req: pbjson_types::Empty,
+) -> Result<mon_v1::ListMyAuthorizedAppsResponse, StatusError> {
+    let mut core =
+        mon_v1::consent_service_client::ConsentServiceClient::new(state.core_channel.clone());
+    let resp = core
+        .list_my_authorized_apps(crate::services::with_operator(ctx, pbjson_types::Empty {}))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(resp)
+}
+
+pub async fn profile_revoke_my_authorized_app(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: mon_v1::RevokeMyAuthorizedAppRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core =
+        mon_v1::consent_service_client::ConsentServiceClient::new(state.core_channel.clone());
+    core.revoke_my_authorized_app(crate::services::with_operator(ctx, req))
+        .await
+        .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}
+
+pub async fn profile_close_account(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    _req: id_v1::CloseAccountRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core = id_v1::user_service_client::UserServiceClient::new(state.core_channel.clone());
+    core.close_account(crate::services::with_operator(
+        ctx,
+        id_v1::CloseAccountRequest {
+            user_id: operator_uid(ctx),
+            remark: None,
+        },
+    ))
+    .await
+    .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}
+
+pub async fn profile_change_password(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: id_v1::ChangePasswordRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core = auth_v1::user_credential_service_client::UserCredentialServiceClient::new(
+        state.core_channel.clone(),
+    );
+    let identifier = ctx
+        .claims
+        .as_ref()
+        .and_then(|c| c.get("sub"))
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    core.change_credential(crate::services::with_operator(
+        ctx,
+        auth_v1::ChangeCredentialRequest {
+            identity_type: auth_v1::user_credential::IdentityType::Username as i32,
+            identifier,
+            old_credential: req.old_password,
+            new_credential: req.new_password,
+            need_decrypt: true,
+        },
+    ))
+    .await
+    .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}
+
+/// 头像/联系绑定的外部接缝（对象存储与验证码通道未移植）。
+pub async fn profile_seam<Req, Resp>(
     _state: &Arc<AppState>,
     _ctx: &Ctx,
-    _req: admin_v1::RevokeConsentRequest,
+    _req: Req,
+) -> Result<Resp, StatusError> {
+    Err(crate::state::internal_error(
+        "avatar/contact channels require the external integration seam",
+    ))
+}
+
+// ── ScimToken 手写面（admin ↔ identity 异包搬运）───────────────────
+
+fn scim_token_out(t: id_v1::ScimToken) -> admin_v1::ScimToken {
+    admin_v1::ScimToken {
+        id: t.id,
+        name: t.name,
+        token_prefix: t.token_prefix,
+        enabled: t.enabled,
+        last_used_at: t.last_used_at,
+        expires_at: t.expires_at,
+        created_at: t.created_at,
+    }
+}
+
+fn scim_target_out(t: id_v1::ProvisionTarget) -> admin_v1::ProvisionTarget {
+    admin_v1::ProvisionTarget {
+        id: t.id,
+        name: t.name,
+        base_url: t.base_url,
+        enabled: t.enabled,
+        last_synced_at: t.last_synced_at,
+        last_error: t.last_error,
+        org_unit_id: t.org_unit_id,
+        created_at: t.created_at,
+    }
+}
+
+fn scim_client(
+    state: &Arc<AppState>,
+) -> id_v1::scim_service_client::ScimServiceClient<tonic::transport::Channel> {
+    id_v1::scim_service_client::ScimServiceClient::new(state.core_channel.clone())
+}
+
+pub async fn scim_create_token(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::CreateScimTokenRequest,
+) -> Result<admin_v1::CreateScimTokenResponse, StatusError> {
+    let mut core = scim_client(state);
+    let resp = core
+        .create_scim_token(crate::services::with_operator(
+            ctx,
+            id_v1::CreateScimTokenRequest {
+                name: req.name,
+                expires_at: None,
+                tenant_id: operator_tenant(ctx),
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::CreateScimTokenResponse {
+        token: resp.token.map(scim_token_out),
+        plain_token: resp.plain_token,
+    })
+}
+
+pub async fn scim_list_tokens(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    _req: pbjson_types::Empty,
+) -> Result<admin_v1::ListScimTokensResponse, StatusError> {
+    let mut core = scim_client(state);
+    let resp = core
+        .list_scim_tokens(crate::services::with_operator(ctx, pbjson_types::Empty {}))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::ListScimTokensResponse {
+        items: resp.items.into_iter().map(scim_token_out).collect(),
+    })
+}
+
+pub async fn scim_delete_token(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::DeleteScimTokenRequest,
 ) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core = scim_client(state);
+    core.delete_scim_token(crate::services::with_operator(
+        ctx,
+        id_v1::DeleteScimTokenRequest {
+            id: req.id,
+            tenant_id: operator_tenant(ctx),
+        },
+    ))
+    .await
+    .map_err(map_status)?;
     Ok(pbjson_types::Empty {})
+}
+
+pub async fn scim_create_target(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::CreateProvisionTargetRequest,
+) -> Result<admin_v1::ProvisionTarget, StatusError> {
+    let mut core = scim_client(state);
+    let resp = core
+        .create_provision_target(crate::services::with_operator(
+            ctx,
+            id_v1::CreateProvisionTargetRequest {
+                tenant_id: operator_tenant(ctx),
+                name: req.name,
+                base_url: req.base_url,
+                token: req.token,
+                enabled: req.enabled,
+                org_unit_id: req.org_unit_id,
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(scim_target_out(resp))
+}
+
+pub async fn scim_list_targets(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    _req: pbjson_types::Empty,
+) -> Result<admin_v1::ListProvisionTargetsResponse, StatusError> {
+    let mut core = scim_client(state);
+    let resp = core
+        .list_provision_targets(crate::services::with_operator(
+            ctx,
+            id_v1::ListProvisionTargetsRequest::default(),
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::ListProvisionTargetsResponse {
+        items: resp.items.into_iter().map(scim_target_out).collect(),
+    })
+}
+
+pub async fn scim_delete_target(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::DeleteProvisionTargetRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core = scim_client(state);
+    core.delete_provision_target(crate::services::with_operator(
+        ctx,
+        id_v1::DeleteProvisionTargetRequest {
+            id: req.id,
+            tenant_id: operator_tenant(ctx),
+        },
+    ))
+    .await
+    .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}
+
+pub async fn scim_set_target_enabled(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::SetProvisionTargetEnabledRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core = scim_client(state);
+    core.set_provision_target_enabled(crate::services::with_operator(
+        ctx,
+        id_v1::SetProvisionTargetEnabledRequest {
+            id: req.id,
+            enabled: req.enabled,
+            tenant_id: operator_tenant(ctx),
+        },
+    ))
+    .await
+    .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}
+
+async fn scim_push_out(
+    resp: Result<tonic::Response<id_v1::PushProvisionResponse>, tonic::Status>,
+) -> Result<admin_v1::PushProvisionResponse, StatusError> {
+    let inner = resp.map_err(map_status)?.into_inner();
+    Ok(admin_v1::PushProvisionResponse {
+        pushed: inner.pushed,
+        failed: inner.failed,
+        errors: inner.errors,
+    })
+}
+
+pub async fn scim_push_user(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::PushUserToTargetsRequest,
+) -> Result<admin_v1::PushProvisionResponse, StatusError> {
+    let mut core = scim_client(state);
+    let resp = core
+        .push_user_to_targets(crate::services::with_operator(
+            ctx,
+            id_v1::PushUserToTargetsRequest {
+                tenant_id: operator_tenant(ctx),
+                user_id: req.user_id,
+                target_ids: Vec::new(),
+            },
+        ))
+        .await;
+    scim_push_out(resp).await
+}
+
+pub async fn scim_push_group(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::PushGroupToTargetsRequest,
+) -> Result<admin_v1::PushProvisionResponse, StatusError> {
+    let mut core = scim_client(state);
+    let resp = core
+        .push_group_to_targets(crate::services::with_operator(
+            ctx,
+            id_v1::PushGroupToTargetsRequest {
+                tenant_id: operator_tenant(ctx),
+                org_unit_id: req.org_unit_id,
+                target_ids: Vec::new(),
+            },
+        ))
+        .await;
+    scim_push_out(resp).await
+}
+
+pub async fn scim_push_all(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::PushAllToTargetRequest,
+) -> Result<admin_v1::PushProvisionResponse, StatusError> {
+    let mut core = scim_client(state);
+    let resp = core
+        .push_all_to_target(crate::services::with_operator(
+            ctx,
+            id_v1::PushAllToTargetRequest {
+                tenant_id: operator_tenant(ctx),
+                target_id: req.id,
+            },
+        ))
+        .await;
+    scim_push_out(resp).await
+}
+
+// ── Federation 手写面（admin ↔ identity 异包搬运）─────────────────
+
+fn fed_provider_out(p: id_v1::IdentityProvider) -> admin_v1::IdentityProvider {
+    admin_v1::IdentityProvider {
+        id: p.id,
+        name: p.name,
+        r#type: p.r#type,
+        display_name: p.display_name,
+        icon_url: p.icon_url,
+        config: p.config,
+        enabled: p.enabled,
+        sort_order: p.sort_order,
+        email_domains: p.email_domains,
+        created_at: p.created_at,
+        updated_at: p.updated_at,
+    }
+}
+
+fn fed_client(
+    state: &Arc<AppState>,
+) -> id_v1::federation_service_client::FederationServiceClient<tonic::transport::Channel> {
+    id_v1::federation_service_client::FederationServiceClient::new(state.core_channel.clone())
+}
+
+pub async fn fed_list_enabled_providers(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    _req: pbjson_types::Empty,
+) -> Result<admin_v1::ListProvidersResponse, StatusError> {
+    let mut core = fed_client(state);
+    let resp = core
+        .list_enabled_providers(crate::services::with_operator(ctx, pbjson_types::Empty {}))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::ListProvidersResponse {
+        items: resp.items.into_iter().map(fed_provider_out).collect(),
+        total: resp.total,
+    })
+}
+
+pub async fn fed_list_providers(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    _req: pbjson_types::Empty,
+) -> Result<admin_v1::ListProvidersResponse, StatusError> {
+    let mut core = fed_client(state);
+    let resp = core
+        .list_providers(crate::services::with_operator(ctx, pbjson_types::Empty {}))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::ListProvidersResponse {
+        items: resp.items.into_iter().map(fed_provider_out).collect(),
+        total: resp.total,
+    })
+}
+
+pub async fn fed_create_provider(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::CreateProviderRequest,
+) -> Result<admin_v1::IdentityProvider, StatusError> {
+    let mut core = fed_client(state);
+    let resp = core
+        .create_provider(crate::services::with_operator(
+            ctx,
+            id_v1::CreateProviderRequest {
+                tenant_id: operator_tenant(ctx),
+                name: req.name,
+                r#type: req.r#type,
+                display_name: req.display_name,
+                icon_url: req.icon_url,
+                config: req.config,
+                enabled: req.enabled,
+                sort_order: req.sort_order,
+                email_domains: Vec::new(),
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(fed_provider_out(resp))
+}
+
+pub async fn fed_update_provider(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::UpdateProviderRequest,
+) -> Result<admin_v1::IdentityProvider, StatusError> {
+    let mut core = fed_client(state);
+    let resp = core
+        .update_provider(crate::services::with_operator(
+            ctx,
+            id_v1::UpdateProviderRequest {
+                id: req.id,
+                display_name: req.display_name,
+                icon_url: req.icon_url,
+                config: req.config,
+                enabled: req.enabled,
+                sort_order: req.sort_order,
+                email_domains: Vec::new(),
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(fed_provider_out(resp))
+}
+
+pub async fn fed_delete_provider(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::DeleteProviderRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core = fed_client(state);
+    core.delete_provider(crate::services::with_operator(
+        ctx,
+        id_v1::DeleteProviderRequest { id: req.id },
+    ))
+    .await
+    .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}
+
+pub async fn fed_authorize(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::AuthorizeFederationRequest,
+) -> Result<admin_v1::AuthorizeFederationResponse, StatusError> {
+    let mut core = fed_client(state);
+    let resp = core
+        .authorize(crate::services::with_operator(
+            ctx,
+            id_v1::AuthorizeRequest {
+                provider: req.provider,
+                tenant_id: operator_tenant(ctx),
+                redirect_uri: req.redirect_uri,
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::AuthorizeFederationResponse {
+        authorize_url: resp.authorize_url,
+        state: resp.state,
+    })
+}
+
+pub async fn fed_callback(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::FederationCallbackRequest,
+) -> Result<admin_v1::FederationCallbackResponse, StatusError> {
+    let mut core = fed_client(state);
+    let resp = core
+        .callback(crate::services::with_operator(
+            ctx,
+            id_v1::CallbackRequest {
+                provider: req.provider.clone(),
+                callback_url: req.redirect_uri.clone(),
+                tenant_id: operator_tenant(ctx),
+                client_type: "admin".to_string(),
+                client_id: String::new(),
+                device_id: String::new(),
+                params: Default::default(),
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::FederationCallbackResponse {
+        access_token: resp.access_token,
+        refresh_token: resp.refresh_token,
+        token_type: resp.token_type,
+        expires_in: resp.expires_in,
+        refresh_expires_in: resp.refresh_expires_in,
+        session_id: resp.session_id,
+        user_id: resp.user_id,
+        username: resp.username,
+        mfa_required: resp.mfa_required,
+        mfa_operation_id: resp.mfa_operation_id,
+        redirect_uri: resp.redirect_uri,
+        user_created: resp.user_created,
+    })
+}
+
+fn fed_identity_out(i: id_v1::UserIdentity) -> admin_v1::UserIdentity {
+    admin_v1::UserIdentity {
+        id: i.id,
+        user_id: i.user_id,
+        provider_id: i.provider_id,
+        external_id: i.external_id,
+        email: i.email,
+        username: i.username,
+        display_name: i.display_name,
+        avatar: i.avatar,
+        linked_at: i.linked_at,
+        last_login_at: i.last_login_at,
+    }
+}
+
+pub async fn fed_list_provider_identities(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::ListProviderIdentitiesRequest,
+) -> Result<admin_v1::ListUserIdentitiesResponse, StatusError> {
+    let mut core = fed_client(state);
+    let resp = core
+        .list_provider_identities(crate::services::with_operator(
+            ctx,
+            id_v1::ListProviderIdentitiesRequest {
+                provider_id: req.id,
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::ListUserIdentitiesResponse {
+        items: resp.items.into_iter().map(fed_identity_out).collect(),
+        total: resp.total,
+    })
+}
+
+pub async fn fed_list_my_identities(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    _req: pbjson_types::Empty,
+) -> Result<admin_v1::ListUserIdentitiesResponse, StatusError> {
+    let mut core = fed_client(state);
+    let resp = core
+        .list_user_identities(crate::services::with_operator(
+            ctx,
+            id_v1::ListUserIdentitiesRequest {
+                user_id: operator_uid(ctx),
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::ListUserIdentitiesResponse {
+        items: resp.items.into_iter().map(fed_identity_out).collect(),
+        total: resp.total,
+    })
+}
+
+pub async fn fed_unlink_my_identity(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::UnlinkIdentityRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core = fed_client(state);
+    core.unlink_identity(crate::services::with_operator(
+        ctx,
+        id_v1::UnlinkIdentityRequest { id: req.id },
+    ))
+    .await
+    .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}
+
+// ── DirectorySync 手写面（纯转发薄壳）────────────────────────────
+
+fn dir_client(
+    state: &Arc<AppState>,
+) -> id_v1::directory_sync_service_client::DirectorySyncServiceClient<tonic::transport::Channel> {
+    id_v1::directory_sync_service_client::DirectorySyncServiceClient::new(
+        state.core_channel.clone(),
+    )
+}
+
+pub async fn dir_list_connectors(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    _req: pbjson_types::Empty,
+) -> Result<admin_v1::ListDirectoryConnectorsResponse, StatusError> {
+    let mut core = dir_client(state);
+    let resp = core
+        .list_directory_connectors(crate::services::with_operator(ctx, pbjson_types::Empty {}))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::ListDirectoryConnectorsResponse { names: resp.names })
+}
+
+pub async fn dir_sync(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::SyncDirectoryRequest,
+) -> Result<admin_v1::SyncDirectoryResponse, StatusError> {
+    let mut core = dir_client(state);
+    let resp = core
+        .sync_directory(crate::services::with_operator(
+            ctx,
+            id_v1::SyncDirectoryRequest {
+                tenant_id: operator_tenant(ctx),
+                provider_id: req.provider_id,
+                full: req.full,
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::SyncDirectoryResponse {
+        org_units_created: resp.org_units_created,
+        org_units_updated: resp.org_units_updated,
+        users_created: resp.users_created,
+        users_updated: resp.users_updated,
+        users_disabled: resp.users_disabled,
+        links_created: resp.links_created,
+        errors: resp.errors,
+    })
+}
+
+// ── MonitorAlertRule 手写面（admin ↔ monitor 同形搬运）────────────
+
+fn alert_rule_out(r: mon_v1::MonitorAlertRule) -> admin_v1::MonitorAlertRule {
+    admin_v1::MonitorAlertRule {
+        id: r.id,
+        name: r.name,
+        metric: r.metric,
+        comparator: r.comparator,
+        threshold: r.threshold,
+        window_minutes: r.window_minutes,
+        severity: r.severity,
+        cooldown_minutes: r.cooldown_minutes,
+        last_fired_at: r.last_fired_at,
+        recipient_user_id: r.recipient_user_id,
+        is_enabled: r.is_enabled,
+        remark: r.remark,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+    }
+}
+
+fn alert_rule_into_domain(r: admin_v1::MonitorAlertRule) -> mon_v1::MonitorAlertRule {
+    mon_v1::MonitorAlertRule {
+        id: r.id,
+        name: r.name,
+        metric: r.metric,
+        comparator: r.comparator,
+        threshold: r.threshold,
+        window_minutes: r.window_minutes,
+        severity: r.severity,
+        cooldown_minutes: r.cooldown_minutes,
+        last_fired_at: r.last_fired_at,
+        recipient_user_id: r.recipient_user_id,
+        is_enabled: r.is_enabled,
+        remark: r.remark,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+    }
+}
+
+fn alert_client(
+    state: &Arc<AppState>,
+) -> mon_v1::monitor_alert_rule_service_client::MonitorAlertRuleServiceClient<
+    tonic::transport::Channel,
+> {
+    mon_v1::monitor_alert_rule_service_client::MonitorAlertRuleServiceClient::new(
+        state.core_channel.clone(),
+    )
+}
+
+pub async fn alert_list(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: proto::proto::pagination::PagingRequest,
+) -> Result<admin_v1::ListMonitorAlertRulesResponse, StatusError> {
+    let mut core = alert_client(state);
+    let resp = core
+        .list_monitor_alert_rules(crate::services::with_operator(ctx, req))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::ListMonitorAlertRulesResponse {
+        total: resp.total,
+        items: resp.items.into_iter().map(alert_rule_out).collect(),
+    })
+}
+
+pub async fn alert_create(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::CreateMonitorAlertRuleRequest,
+) -> Result<admin_v1::MonitorAlertRule, StatusError> {
+    let mut core = alert_client(state);
+    let resp = core
+        .create_monitor_alert_rule(crate::services::with_operator(
+            ctx,
+            mon_v1::CreateMonitorAlertRuleRequest {
+                data: req.data.map(alert_rule_into_domain),
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(alert_rule_out(resp))
+}
+
+pub async fn alert_update(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::UpdateMonitorAlertRuleRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core = alert_client(state);
+    core.update_monitor_alert_rule(crate::services::with_operator(
+        ctx,
+        mon_v1::UpdateMonitorAlertRuleRequest {
+            id: req.id,
+            data: req.data.map(alert_rule_into_domain),
+        },
+    ))
+    .await
+    .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}
+
+pub async fn alert_delete(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::DeleteMonitorAlertRuleRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    let mut core = alert_client(state);
+    core.delete_monitor_alert_rule(crate::services::with_operator(
+        ctx,
+        mon_v1::DeleteMonitorAlertRuleRequest { id: req.id },
+    ))
+    .await
+    .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}
+
+pub async fn alert_status(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    _req: pbjson_types::Empty,
+) -> Result<admin_v1::EvaluateMonitorMetricsResponse, StatusError> {
+    let mut core = alert_client(state);
+    let resp = core
+        .evaluate_monitor_metrics(crate::services::with_operator(
+            ctx,
+            mon_v1::EvaluateMonitorMetricsRequest::default(),
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    Ok(admin_v1::EvaluateMonitorMetricsResponse {
+        metrics: resp
+            .metrics
+            .into_iter()
+            .map(|m| admin_v1::MetricValue {
+                metric: m.metric,
+                value: m.value,
+            })
+            .collect(),
+        rules: resp
+            .rules
+            .into_iter()
+            .map(|r| admin_v1::RuleEvaluation {
+                rule_id: r.rule_id,
+                rule_name: r.rule_name,
+                metric: r.metric,
+                current_value: r.current_value,
+                breached: r.breached,
+            })
+            .collect(),
+    })
 }

@@ -48,7 +48,18 @@ PACKAGE = {
     "Role": "permission",
     "Permission": "permission",
     "PermissionGroup": "permission",
+    "PermissionPolicy": "permission",
+    "DynamicGroup": "permission",
+    "PrivilegeElevation": "permission",
+    "RelationTuple": "permission",
     "PolicyEvaluationLog": "permission",
+    "RiskEvent": "authentication",
+    "TenantConfig": "identity",
+    "UserProfile": "identity",
+    "ScimToken": "identity",
+    "Federation": "identity",
+    "DirectorySync": "identity",
+    "MonitorAlertRule": "monitor",
     "ApiAuditLog": "audit",
     "LoginAuditLog": "audit",
     "OperationAuditLog": "audit",
@@ -58,7 +69,16 @@ PACKAGE = {
 
 # 领域 client 名与 BFF 服务名错位的覆写：(模块, 类型)。缺省按
 # snake(service)_service_client + {service}ServiceClient 派生。
-DOMAIN_CLIENT = {}
+DOMAIN_CLIENT = {
+    # i_risk_event 面是纯转发薄壳：域 RPC 挂在 AuthenticationService 上。
+    "RiskEvent": ("authentication_service_client", "AuthenticationServiceClient"),
+    # i_scim 的令牌/目标管理走域 ScimService（identity 包，异包搬运）。
+    "ScimToken": ("scim_service_client", "ScimServiceClient"),
+    "DirectorySync": ("directory_sync_service_client", "DirectorySyncServiceClient"),
+    "MonitorAlertRule": ("monitor_alert_rule_service_client", "MonitorAlertRuleServiceClient"),
+    # i_tenant_config 的 import/export 即域 TenantConfigService。
+    "TenantConfig": ("tenant_config_service_client", "TenantConfigServiceClient"),
+}
 SNAKE_OVERRIDE = {}
 RENAMED_METHODS = {
     ("NotificationChannel", "list_notification_channel"): "list",
@@ -101,12 +121,22 @@ RENAMED_METHODS = {
     ("OnlineSession", "force_logout_session"): "force_logout",
     ("OnlineSession", "list_my_online_session"): "list_my",
     ("OnlineSession", "revoke_my_online_session"): "revoke_my",
+    # i_risk_event 面：BFF list ↔ 域 AuthenticationService.ListRiskEvents。
+    ("RiskEvent", "list"): "list_risk_events",
 }
 
 # 手工实现的面（不生成）
 SKIP = {
     "Authentication",
     "AdminPortal",
+    # BFF-only 面（无域 proto；Go 侧是 Redis/配置文件语义）——
+    # hand_faces.rs 手写实现（invitation Redis 台账、hook 聚合、
+    # password/risk 策略配置、periodic 任务开关）。
+    "Hook",
+    "Invitation",
+    "PasswordPolicy",
+    "RiskPolicy",
+    "PeriodicTask",
 }
 # 面特定的额外跳过（BFF 方法集超出领域面）
 SKIP_BY_FACE = {"app": set(), "admin": set()}
@@ -161,6 +191,47 @@ BEHAVIOR_METHODS = {
         ("Api", "sync_apis"): "sync_apis",
         # walk-route：静态段被 /{id} 参数路由吸收（影子绑定），hand 挂载。
         ("Api", "get_walk_route_data"): "walk_route_data",
+        # profile 的「我的授权应用」走域 monitor ConsentService；
+        # 注销走域 UserService.CloseAccount；改密走域 UserCredential。
+        ("UserProfile", "list_my_authorized_apps"): "profile_list_my_authorized_apps",
+        ("UserProfile", "revoke_my_authorized_app"): "profile_revoke_my_authorized_app",
+        ("UserProfile", "close_account"): "profile_close_account",
+        ("UserProfile", "change_password"): "profile_change_password",
+        # 头像/联系绑定：对象存储与验证码通道接缝。
+        ("UserProfile", "upload_avatar"): "profile_seam",
+        ("UserProfile", "delete_avatar"): "profile_seam",
+        ("UserProfile", "bind_contact"): "profile_seam",
+        ("UserProfile", "verify_contact"): "profile_seam",
+        # scim/federation/directory/monitor-alert：admin 包与域包
+        # 同名不同型——behaviors 字段搬运后转发。
+        ("ScimToken", "create_scim_token"): "scim_create_token",
+        ("ScimToken", "list_scim_tokens"): "scim_list_tokens",
+        ("ScimToken", "delete_scim_token"): "scim_delete_token",
+        ("ScimToken", "create_provision_target"): "scim_create_target",
+        ("ScimToken", "list_provision_targets"): "scim_list_targets",
+        ("ScimToken", "delete_provision_target"): "scim_delete_target",
+        ("ScimToken", "set_provision_target_enabled"): "scim_set_target_enabled",
+        ("ScimToken", "push_user_to_targets"): "scim_push_user",
+        ("ScimToken", "push_group_to_targets"): "scim_push_group",
+        ("ScimToken", "push_all_to_target"): "scim_push_all",
+        ("Federation", "list_enabled_providers"): "fed_list_enabled_providers",
+        ("Federation", "list_providers"): "fed_list_providers",
+        ("Federation", "create_provider"): "fed_create_provider",
+        ("Federation", "update_provider"): "fed_update_provider",
+        ("Federation", "delete_provider"): "fed_delete_provider",
+        ("Federation", "authorize"): "fed_authorize",
+        ("Federation", "callback"): "fed_callback",
+        ("Federation", "callback_get"): "fed_callback",
+        ("Federation", "list_provider_identities"): "fed_list_provider_identities",
+        ("Federation", "list_my_identities"): "fed_list_my_identities",
+        ("Federation", "unlink_my_identity"): "fed_unlink_my_identity",
+        ("DirectorySync", "list_directory_connectors"): "dir_list_connectors",
+        ("DirectorySync", "sync_directory"): "dir_sync",
+        ("MonitorAlertRule", "list"): "alert_list",
+        ("MonitorAlertRule", "create"): "alert_create",
+        ("MonitorAlertRule", "update"): "alert_update",
+        ("MonitorAlertRule", "delete"): "alert_delete",
+        ("MonitorAlertRule", "status"): "alert_status",
     },
     "app": {},
 }

@@ -5,6 +5,7 @@
 pub mod admin_portal;
 pub mod authentication;
 pub mod behaviors;
+pub mod hand_faces;
 pub mod proxies;
 pub mod proxy_kit;
 

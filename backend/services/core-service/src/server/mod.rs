@@ -34,6 +34,7 @@ use proto::proto::audit::service::v1::{
     permission_audit_log_service_server::PermissionAuditLogServiceServer,
 };
 use proto::proto::authentication::service::v1::authentication_service_server::AuthenticationServiceServer;
+use proto::proto::authentication::service::v1::user_credential_service_server::UserCredentialServiceServer;
 use proto::proto::authentication::service::v1::{
     api_token_service_server::ApiTokenServiceServer,
     login_policy_service_server::LoginPolicyServiceServer, mfa_service_server::MfaServiceServer,
@@ -51,7 +52,7 @@ use proto::proto::identity::service::v1::{
 use proto::proto::identity::service::v1::{
     org_unit_service_server::OrgUnitServiceServer, position_service_server::PositionServiceServer,
     scim_service_server::ScimServiceServer, tenant_service_server::TenantServiceServer,
-    user_service_server::UserServiceServer,
+    user_profile_service_server::UserProfileServiceServer, user_service_server::UserServiceServer,
 };
 use proto::proto::internal_message::service::v1::{
     internal_message_category_service_server::InternalMessageCategoryServiceServer,
@@ -131,6 +132,12 @@ pub fn registry(state: Arc<AppState>) -> tonic::service::Routes {
         state: Arc::clone(&state),
     };
     let scim = crate::service::scim_service::ScimService {
+        state: Arc::clone(&state),
+    };
+    let credential = crate::service::user_credential_service::UserCredentialService {
+        state: Arc::clone(&state),
+    };
+    let user_profile = crate::service::user_profile_service::UserProfileService {
         state: Arc::clone(&state),
     };
     let menu = MenuService {
@@ -284,6 +291,8 @@ pub fn registry(state: Arc<AppState>) -> tonic::service::Routes {
         .add_service(DynamicGroupServiceServer::new(dynamic_group))
         .add_service(ConsentServiceServer::new(consent))
         .add_service(ScimServiceServer::new(scim))
+        .add_service(UserCredentialServiceServer::new(credential))
+        .add_service(UserProfileServiceServer::new(user_profile))
         .add_service(MenuServiceServer::new(menu))
         .add_service(ApiServiceServer::new(api))
         .add_service(DictTypeServiceServer::new(dict_type))

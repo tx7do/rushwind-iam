@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use tonic::{Request, Response, Status};
 
-use crate::data::user_repo;
+use crate::data::identity_repo;
 use crate::service::context::operator_of;
-use crate::service::user_service::{user_proto, UserService};
+use crate::service::user_service::UserService;
 use crate::state::AppState;
 
 use proto::proto::identity::service::v1 as identityv1;
@@ -25,16 +25,16 @@ impl identityv1::user_profile_service_server::UserProfileService for UserProfile
         &self,
         request: Request<pbjson_types::Empty>,
     ) -> Result<Response<identityv1::User>, Status> {
-        let uid = operator_of(&request)?;
-        let row = user_repo::users_by_id(&self.state.db, uid).await?;
-        Ok(Response::new(user_proto(row)))
+        let uid = operator_of(request.metadata());
+        let row = identity_repo::users_by_id(&self.state.db, uid).await?;
+        Ok(Response::new(crate::service::user_service::user_proto(row)))
     }
 
     async fn update_user(
         &self,
         request: Request<identityv1::UpdateUserRequest>,
     ) -> Result<Response<pbjson_types::Empty>, Status> {
-        let uid = operator_of(&request)?;
+        let uid = operator_of(request.metadata());
         let mut req = request.into_inner();
         req.id = uid;
         <UserService as identityv1::user_service_server::UserService>::update(
