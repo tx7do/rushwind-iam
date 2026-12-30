@@ -1274,3 +1274,48 @@ pub async fn alert_status(
             .collect(),
     })
 }
+
+// ── 管理员改密（User 面路径参数 ↔ 域凭据重置）────────────────────
+
+pub async fn edit_user_password(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: id_v1::EditUserPasswordRequest,
+) -> Result<pbjson_types::Empty, StatusError> {
+    // 目标用户用户名（凭据标识）。
+    let mut users = id_v1::user_service_client::UserServiceClient::new(state.core_channel.clone());
+    let target = users
+        .get(crate::services::with_operator(
+            ctx,
+            id_v1::GetUserRequest {
+                query_by: Some(id_v1::get_user_request::QueryBy::Id(req.user_id)),
+                view_mask: None,
+            },
+        ))
+        .await
+        .map_err(map_status)?
+        .into_inner();
+    let username = target.username.clone().unwrap_or_default();
+    if username.is_empty() {
+        return Err(crate::state::status_error(
+            "NOT_FOUND",
+            "user has no username credential",
+        ));
+    }
+    let mut creds = auth_v1::user_credential_service_client::UserCredentialServiceClient::new(
+        state.core_channel.clone(),
+    );
+    creds
+        .reset_credential(crate::services::with_operator(
+            ctx,
+            auth_v1::ResetCredentialRequest {
+                identity_type: auth_v1::user_credential::IdentityType::Username as i32,
+                identifier: username,
+                new_credential: req.new_password,
+                need_decrypt: true,
+            },
+        ))
+        .await
+        .map_err(map_status)?;
+    Ok(pbjson_types::Empty {})
+}

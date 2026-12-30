@@ -301,10 +301,20 @@ impl cred_v1::user_credential_service_server::UserCredentialService for UserCred
             req.new_credential
         };
         crate::service::password_policy::validate(&self.state, &new_plain).await?;
+        let owner = row.user_id;
         let mut active: sys_user_credentials::ActiveModel = row.into();
         active.credential = Set(Some(hash_password(&new_plain).map_err(|e| bad(&e))?));
         active.updated_at = Set(Some(store::now()));
         active.update(&self.state.db).await.map_err(db_status)?;
+        // 改密即全端踢出。
+        if let Some(uid) = owner {
+            for ct in [
+                crate::token::ClientType::Admin,
+                crate::token::ClientType::App,
+            ] {
+                let _ = self.state.tokens(ct).revoke_user_tokens(uid).await;
+            }
+        }
         Ok(Response::new(pbjson_types::Empty {}))
     }
 
@@ -353,10 +363,19 @@ impl cred_v1::user_credential_service_server::UserCredentialService for UserCred
             req.new_credential
         };
         crate::service::password_policy::validate(&self.state, &plain).await?;
+        let owner = row.user_id;
         let mut active: sys_user_credentials::ActiveModel = row.into();
         active.credential = Set(Some(hash_password(&plain).map_err(|e| bad(&e))?));
         active.updated_at = Set(Some(store::now()));
         active.update(&self.state.db).await.map_err(db_status)?;
+        if let Some(uid) = owner {
+            for ct in [
+                crate::token::ClientType::Admin,
+                crate::token::ClientType::App,
+            ] {
+                let _ = self.state.tokens(ct).revoke_user_tokens(uid).await;
+            }
+        }
         Ok(Response::new(pbjson_types::Empty {}))
     }
 }

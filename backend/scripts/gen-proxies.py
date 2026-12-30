@@ -109,6 +109,8 @@ RENAMED_METHODS = {
     ("Mfa", "get_m_f_a_status"): "get_mfa_status",
     ("Mfa", "disable_m_f_a"): "disable_mfa",
     ("Mfa", "revoke_m_f_a_device"): "revoke_mfa_device",
+    ("Mfa", "start_m_f_a_challenge"): "start_mfa_challenge",
+    ("Mfa", "verify_m_f_a_challenge"): "verify_mfa_challenge",
     # i_mfa 面方法名的 m_f_a 蛇形（gen-http 对 MFA 缩略词的切法）↔
     # tonic 域 client 的整词 mfa。verify_m_f_a_challenge 除外——响应
     # 形状错位（BFF LoginResponse ↔ 域 VerifyMFAChallengeResponse），
@@ -116,11 +118,6 @@ RENAMED_METHODS = {
     ("MFA", "get_m_f_a_status"): "get_mfa_status",
     ("MFA", "disable_m_f_a"): "disable_mfa",
     ("MFA", "reset_user_m_f_a"): "reset_user_mfa",
-    # i_online_session 面带 OnlineSession 后缀的方法名 ↔ 域短名。
-    ("OnlineSession", "list_online_session"): "list",
-    ("OnlineSession", "force_logout_session"): "force_logout",
-    ("OnlineSession", "list_my_online_session"): "list_my",
-    ("OnlineSession", "revoke_my_online_session"): "revoke_my",
     # i_risk_event 面：BFF list ↔ 域 AuthenticationService.ListRiskEvents。
     ("RiskEvent", "list"): "list_risk_events",
 }
@@ -146,14 +143,8 @@ SKIP_BY_FACE = {"app": set(), "admin": set()}
 STUB_METHODS = {
     ("Menu", "sync_menus"),
     ("Permission", "sync_permissions"),
-    # MFA verify：BFF LoginResponse ↔ 域 VerifyMfaChallengeResponse（令牌
-    # 签发归 authentication 手写面，随登录链批次接线）。
-    ("Mfa", "verify_m_f_a_challenge"),
-    # enroll start/confirm 的响应形状也在 BFF 面另有包装（LoginResponse）。
-    ("Mfa", "start_m_f_a_challenge"),
-    # 品牌读与改密：BFF 聚合/信封语义（领域面无对应 RPC）。
+    # 品牌读：BFF 聚合/信封语义（领域面无对应 RPC）。
     ("Tenant", "get_branding"),
-    ("User", "edit_user_password"),
 }
 
 # 行为模块（手写面）按 face 路由：admin → services/behaviors.rs，
@@ -186,6 +177,8 @@ BEHAVIOR_METHODS = {
         ("Session", "revoke_my_consent"): "revoke_my_consent",
         ("RecycleBin", "restore"): "recycle_restore",
         ("RecycleBin", "purge"): "recycle_purge",
+        # 管理员改密：路径参数 ↔ 域凭据重置（behaviors 逐字段搬运）。
+        ("User", "edit_user_password"): "edit_user_password",
         # api sync：契约扫描语料聚合在本二进制（ROUTES 表）——
         # behaviors::sync_apis 推送收敛 + 策略热更。
         ("Api", "sync_apis"): "sync_apis",

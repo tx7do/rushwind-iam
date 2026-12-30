@@ -253,6 +253,9 @@ impl MfaServiceTrait for MfaService {
             .one(&self.state.db)
             .await
             .map_err(db_status)?;
+        // 冷却闸（30s）；(tenant,uid,method) 唯一索引非 partial——软删
+        // 行仍占位，重复注册必须原行复用（update 而非删+插）。
+        let mut reused: Option<sys_user_mfa_factors::ActiveModel> = None;
         if let Some(p) = pending {
             if let Some(updated) = p.updated_at {
                 if (Utc::now() - updated.with_timezone(&Utc)).num_seconds() < 30 {
@@ -260,8 +263,9 @@ impl MfaServiceTrait for MfaService {
                 }
             }
             let mut stale: sys_user_mfa_factors::ActiveModel = p.into();
-            stale.deleted_at = Set(Some(store::now()));
-            stale.update(&self.state.db).await.map_err(db_status)?;
+            stale.status = Set(Some("PENDING".to_string()));
+            stale.updated_at = Set(Some(store::now()));
+            reused = Some(stale);
         }
 
         // 新 secret（20 字节）→ base32 → AES-256-GCM 落库（PENDING）。
@@ -270,18 +274,24 @@ impl MfaServiceTrait for MfaService {
         let secret_b32 = base32_encode(&secret);
         let envelope = encrypt_secret(&secret_b32).map_err(Status::internal)?;
         let operation_id = format!("enroll-{}", uuid::Uuid::now_v7().simple());
-        let factor = sys_user_mfa_factors::ActiveModel {
-            tenant_id: Set(Some(0)),
-            user_id: Set(Some(uid)),
-            method: Set(Some("TOTP".to_string())),
-            secret_hash: Set(Some(envelope)),
-            display_name: Set(req.display.clone()),
-            status: Set(Some("PENDING".to_string())),
-            created_at: Set(Some(store::now())),
-            updated_at: Set(Some(store::now())),
-            ..Default::default()
+        let row = if let Some(mut factor) = reused {
+            factor.secret_hash = Set(Some(envelope));
+            factor.display_name = Set(req.display.clone());
+            factor.update(&self.state.db).await.map_err(db_status)?
+        } else {
+            let factor = sys_user_mfa_factors::ActiveModel {
+                tenant_id: Set(Some(0)),
+                user_id: Set(Some(uid)),
+                method: Set(Some("TOTP".to_string())),
+                secret_hash: Set(Some(envelope)),
+                display_name: Set(req.display.clone()),
+                status: Set(Some("PENDING".to_string())),
+                created_at: Set(Some(store::now())),
+                updated_at: Set(Some(store::now())),
+                ..Default::default()
+            };
+            factor.insert(&self.state.db).await.map_err(db_status)?
         };
-        let row = factor.insert(&self.state.db).await.map_err(db_status)?;
         let issuer = "rushwind-iam";
         Ok(Response::new(StartEnrollMethodResponse {
             expires_at: crate::state::ts_to_proto(store::now() + chrono::Duration::seconds(300)),
@@ -441,6 +451,23 @@ impl MfaServiceTrait for MfaService {
             return Err(bad("totp_code required"));
         };
         let mut conn = self.state.redis.clone();
+
+        // 登录挑战路径（登录链 MFA 闸写入的 mfa:login:<op>）：校验通过
+        // 即兑现令牌（session_token = access token，对齐参考 IAM proto
+        // 语义；refresh 由 BFF Cookie 对下发——本面为免鉴权白名单）。
+        let login_key = format!("mfa:login:{}", req.operation_id);
+        let raw: Option<String> = redis::AsyncCommands::get(&mut conn, &login_key)
+            .await
+            .ok()
+            .flatten();
+        if let Some(raw) = raw {
+            let ctx: crate::service::authentication_service::MfaLoginChallenge =
+                serde_json::from_str(&raw).map_err(|e| Status::internal(e.to_string()))?;
+            self.verify_login_challenge_totp(&ctx, &code, &login_key, &mut conn)
+                .await?;
+            return self.finalize_login_challenge(&ctx).await;
+        }
+
         let key = format!("iam:mfa:challenge:{}", req.operation_id);
         let login_op: Option<String> = redis::AsyncCommands::get(&mut conn, &key)
             .await
@@ -585,6 +612,101 @@ impl MfaServiceTrait for MfaService {
         active.updated_at = Set(Some(store::now()));
         active.update(&self.state.db).await.map_err(db_status)?;
         Ok(Response::new(pbjson_types::Empty {}))
+    }
+}
+
+/// 登录挑战兑现的辅助面（非 trait 成员）。
+impl MfaService {
+    /// 登录挑战的 TOTP 校验（失败计数/作废同登记挑战语义）。
+    async fn verify_login_challenge_totp(
+        &self,
+        ctx: &crate::service::authentication_service::MfaLoginChallenge,
+        code: &str,
+        login_key: &str,
+        conn: &mut redis::aio::ConnectionManager,
+    ) -> Result<(), Status> {
+        let fail_key = format!("{login_key}:fails");
+        let fails: i64 = redis::AsyncCommands::get(conn, &fail_key)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|v: String| v.parse::<i64>().ok())
+            .unwrap_or(0);
+        if fails >= 3 {
+            return Err(forbidden("challenge revoked after failures"));
+        }
+        let factor = sys_user_mfa_factors::Entity::find()
+            .filter(
+                sea_orm::Condition::all()
+                    .add(sys_user_mfa_factors::Column::UserId.eq(ctx.user_id))
+                    .add(sys_user_mfa_factors::Column::Method.eq("TOTP"))
+                    .add(sys_user_mfa_factors::Column::Status.eq("ENABLED")),
+            )
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?
+            .ok_or_else(|| not_found("mfa enrollment"))?;
+        let secret_b32 = decrypt_secret(factor.secret_hash.as_deref().unwrap_or_default())
+            .map_err(Status::internal)?;
+        let secret = base32_decode(&secret_b32).ok_or_else(|| Status::internal("secret decode"))?;
+        let now = Utc::now().timestamp().max(0) as u64;
+        let code_num: u32 = code.parse().map_err(|_| bad("invalid totp code"))?;
+        if !totp_verify(&secret, code_num, now) {
+            let _: Result<i64, _> = redis::AsyncCommands::incr(conn, &fail_key, 1).await;
+            let _: Result<(), _> = redis::AsyncCommands::expire(conn, &fail_key, 300).await;
+            return Err(forbidden("totp code mismatch"));
+        }
+        let _: Result<i64, _> =
+            redis::AsyncCommands::del(conn, vec![login_key.to_string(), fail_key]).await;
+        let mut active: sys_user_mfa_factors::ActiveModel = factor.into();
+        active.last_used_at = Set(Some(store::now()));
+        active.update(&self.state.db).await.map_err(db_status)?;
+        Ok(())
+    }
+
+    /// 登录挑战兑现：状态复核 → 权威重解析 → 铸对 → 令牌族登记 →
+    /// session_token = access（refresh 走 BFF Cookie 对）。
+    async fn finalize_login_challenge(
+        &self,
+        ctx: &crate::service::authentication_service::MfaLoginChallenge,
+    ) -> Result<Response<VerifyMfaChallengeResponse>, Status> {
+        let user = sys_users::Entity::find_by_id(ctx.user_id)
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?
+            .ok_or_else(|| not_found("user"))?;
+        if user.status.as_deref() != Some("NORMAL") {
+            return Err(forbidden("user is not active"));
+        }
+        let mut role_codes = Vec::new();
+        store::auth::resolve_authority(
+            &self.state.db,
+            ctx.user_id,
+            "sys:access_backend",
+            &mut role_codes,
+        )
+        .await
+        .map_err(|e| Status::internal(e.message))?;
+        let payload = store::auth::UserTokenPayload {
+            user_id: ctx.user_id,
+            tenant_id: ctx.tenant_id,
+            username: ctx.username.clone(),
+            jti: uuid::Uuid::now_v7().to_string(),
+            roles: role_codes,
+            ..Default::default()
+        };
+        let (access, refresh) =
+            crate::service::authentication_service::mint_pair_for(&self.state, &payload);
+        let store = self.state.tokens(crate::token::ClientType::Admin);
+        store
+            .add_token_pair(payload.user_id, &payload.jti, &access, refresh.as_deref())
+            .await
+            .map_err(Status::internal)?;
+        Ok(Response::new(VerifyMfaChallengeResponse {
+            success: true,
+            session_token: Some(access),
+            session_id: Some(payload.jti),
+        }))
     }
 }
 

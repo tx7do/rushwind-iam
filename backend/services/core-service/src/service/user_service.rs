@@ -16,11 +16,13 @@ use crate::state::{bad, db_status, not_found, AppState};
 use store::entities::sys_users;
 use store::paging::fetch_paged;
 
+use proto::proto::permission::service::v1 as perm_v1;
+
 use identity_v1::delete_user_request::QueryBy as DeleteBy;
 use identity_v1::get_user_request::QueryBy;
 use identity_v1::{
-    CountUserResponse, CreateUserRequest, DeleteUserRequest, GetUserRequest, ListUserResponse,
-    UpdateUserRequest, User, UserExistsRequest, UserExistsResponse,
+    CloseAccountRequest, CountUserResponse, CreateUserRequest, DeleteUserRequest, GetUserRequest,
+    ListUserResponse, UpdateUserRequest, User, UserExistsRequest, UserExistsResponse,
 };
 use proto::proto::identity::service::v1 as identity_v1;
 
@@ -194,6 +196,13 @@ impl identity_v1::user_service_server::UserService for UserService {
             crate::service::password_policy::validate(&self.state, &plain).await?;
             let hashed = store::crypto::hash_password(&plain).map_err(Status::internal)?;
             let user = active.insert(&self.state.db).await.map_err(db_status)?;
+            // 改密即全端踢出（旧令牌族吊销）。
+            for ct in [
+                crate::token::ClientType::Admin,
+                crate::token::ClientType::App,
+            ] {
+                let _ = self.state.tokens(ct).revoke_user_tokens(user.id).await;
+            }
             let credential = store::entities::sys_user_credentials::ActiveModel {
                 tenant_id: Set(user.tenant_id),
                 user_id: Set(Some(user.id)),
@@ -233,6 +242,7 @@ impl identity_v1::user_service_server::UserService for UserService {
         &self,
         request: Request<UpdateUserRequest>,
     ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let operator_of_upd = operator_of(request.metadata());
         let req = request.into_inner();
         let Some(data) = req.data else {
             return Err(bad("data required"));
@@ -315,7 +325,26 @@ impl identity_v1::user_service_server::UserService for UserService {
             }
         }
         active.updated_at = Set(Some(store::now()));
+        let updated_id = active.id.clone().unwrap();
         active.update(&self.state.db).await.map_err(db_status)?;
+        // 用户属性变更 → 动态组成员增量重算（参考 ReconcileUser 增量入口）。
+        {
+            let svc = crate::service::permission_domain_services::DynamicGroupService {
+                state: std::sync::Arc::clone(&self.state),
+            };
+            let rreq = tonic::Request::new(perm_v1::ReconcileDynamicGroupUserRequest {
+                user_id: updated_id,
+            });
+            tokio::spawn(async move {
+                let _ = <crate::service::permission_domain_services::DynamicGroupService
+                    as perm_v1::dynamic_group_service_server::DynamicGroupService>::reconcile_user(
+                    &svc, rreq,
+                )
+                .await;
+            });
+        }
+        let upd_tenant = updated_id; // hook 载荷（tenant 由引擎按需空置）
+        hook_engine::emit(&self.state, "user.updated", 0, operator_of_upd, upd_tenant);
         Ok(Response::new(pbjson_types::Empty {}))
     }
 
@@ -323,6 +352,7 @@ impl identity_v1::user_service_server::UserService for UserService {
         &self,
         request: Request<DeleteUserRequest>,
     ) -> Result<Response<pbjson_types::Empty>, Status> {
+        let operator_of_upd_del = operator_of(request.metadata());
         let req = request.into_inner();
         let id = match req.query_by {
             Some(DeleteBy::Id(id)) => id,
@@ -343,12 +373,70 @@ impl identity_v1::user_service_server::UserService for UserService {
             .await
             .map_err(db_status)?
             .ok_or_else(|| not_found("user"))?;
+        let tenant = row.tenant_id.unwrap_or(0);
         let mut active: sys_users::ActiveModel = row.into();
         active.deleted_at = Set(Some(store::now()));
         active.deleted_by = Set(req.deleted_by);
         active.status = Set(Some("DISABLED".to_string()));
         active.updated_at = Set(Some(store::now()));
         active.update(&self.state.db).await.map_err(db_status)?;
+        // 删户即全端踢出 + 事件出站。
+        for ct in [
+            crate::token::ClientType::Admin,
+            crate::token::ClientType::App,
+        ] {
+            let _ = self.state.tokens(ct).revoke_user_tokens(id).await;
+        }
+        hook_engine::emit(&self.state, "user.deleted", tenant, operator_of_upd_del, id);
+        Ok(Response::new(pbjson_types::Empty {}))
+    }
+
+    async fn close_account(
+        &self,
+        request: Request<CloseAccountRequest>,
+    ) -> Result<Response<pbjson_types::Empty>, Status> {
+        // 自助注销：仅本人（管理员删户走 delete 面）。软删 + 状态
+        // CLOSED + 凭据停用 + 旧令牌族全吊销。
+        let uid = operator_of(request.metadata());
+        let req = request.into_inner();
+        if uid <= 0 || req.user_id != uid {
+            return Err(crate::state::forbidden("can only close own account"));
+        }
+        let row = sys_users::Entity::find_by_id(req.user_id)
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?
+            .ok_or_else(|| not_found("user"))?;
+        let mut active: sys_users::ActiveModel = row.into();
+        active.deleted_at = Set(Some(store::now()));
+        active.deleted_by = Set(Some(uid));
+        active.status = Set(Some("CLOSED".to_string()));
+        active.updated_at = Set(Some(store::now()));
+        if !req.remark.clone().unwrap_or_default().is_empty() {
+            active.remark = Set(req.remark);
+        }
+        active.update(&self.state.db).await.map_err(db_status)?;
+        // 凭据停用（登录链随即失效）
+        let creds = store::entities::sys_user_credentials::Entity::find()
+            .filter(store::entities::sys_user_credentials::Column::UserId.eq(uid))
+            .filter(store::entities::sys_user_credentials::Column::DeletedAt.is_null())
+            .all(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        for cred in creds {
+            let mut c: store::entities::sys_user_credentials::ActiveModel = cred.into();
+            c.status = Set(Some("DISABLED".to_string()));
+            c.updated_at = Set(Some(store::now()));
+            c.update(&self.state.db).await.map_err(db_status)?;
+        }
+        // 双族令牌吊销
+        for ct in [
+            crate::token::ClientType::Admin,
+            crate::token::ClientType::App,
+        ] {
+            let _ = self.state.tokens(ct).revoke_user_tokens(uid).await;
+        }
+        hook_engine::emit(&self.state, "user.deleted", 0, uid, uid);
         Ok(Response::new(pbjson_types::Empty {}))
     }
 

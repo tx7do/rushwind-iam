@@ -157,6 +157,7 @@ impl identity_v1::tenant_service_server::TenantService for TenantService {
         };
         let active = tenant_active(&data);
         let row = active.insert(&self.state.db).await.map_err(db_status)?;
+        crate::service::hook_engine::emit(&self.state, "tenant.created", row.id, 0, row.id);
         Ok(Response::new(tenant_proto(row)))
     }
 

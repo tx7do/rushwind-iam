@@ -88,13 +88,10 @@ pub struct AuthenticationService {
 }
 
 impl AuthenticationService {
-    /// 密码授权链（doGrantTypePassword 的主干）。返回 (payload, access,
-    /// refresh, access_secs, refresh_secs)。
-    async fn grant_password(
-        &self,
-        req: &LoginRequest,
-        ip: &str,
-    ) -> Result<(UserTokenPayload, String, Option<String>, i64, i64), Status> {
+    /// 密码授权链（doGrantTypePassword 的主干）。已注册 MFA 时返回
+    /// [`PasswordGrant::Challenge`]（仅 mfa_operation_id 的登录响应），
+    /// 否则 [`PasswordGrant::Tokens`]。
+    async fn grant_password(&self, req: &LoginRequest, ip: &str) -> Result<PasswordGrant, Status> {
         // 登录标识：identifier oneof（用户名/邮箱/手机）三选一，回退
         // username 字段。
         let (identifier_type, identifier) = match &req.identifier {
@@ -149,6 +146,25 @@ impl AuthenticationService {
             return Err(forbidden("user is not active"));
         }
 
+        // MFA 登录闸：已注册 ENABLED TOTP → 不发令牌，落挑战上下文，
+        // 前端持 mfa_operation_id 走 VerifyMfaChallenge 兑换真令牌。
+        let mfa_enrolled = store::entities::sys_user_mfa_factors::Entity::find()
+            .filter(
+                sea_orm::Condition::all()
+                    .add(store::entities::sys_user_mfa_factors::Column::UserId.eq(user_id))
+                    .add(store::entities::sys_user_mfa_factors::Column::Method.eq("TOTP"))
+                    .add(store::entities::sys_user_mfa_factors::Column::Status.eq("ENABLED")),
+            )
+            .one(&self.state.db)
+            .await
+            .map_err(db_status)?
+            .is_some();
+        if mfa_enrolled {
+            let resp =
+                issue_mfa_challenge(&self.state, user_id, tenant_id, &ident_for_risk).await?;
+            return Ok(PasswordGrant::Challenge(resp));
+        }
+
         // 权威解析 + 登录门槛（sys:access_backend）。
         let mut role_codes = Vec::new();
         resolve_authority(
@@ -169,27 +185,18 @@ impl AuthenticationService {
             ..Default::default()
         };
         let (access, refresh) = self.mint_pair(&payload);
-        Ok((
+        Ok(PasswordGrant::Tokens {
             payload,
             access,
             refresh,
-            self.state.cfg.admin_access_secs,
-            self.state.cfg.admin_refresh_secs,
-        ))
+            access_secs: self.state.cfg.admin_access_secs,
+            refresh_secs: self.state.cfg.admin_refresh_secs,
+        })
     }
 
     /// 令牌对铸造：HS256 access + opaque refresh。
     fn mint_pair(&self, payload: &UserTokenPayload) -> (String, Option<String>) {
-        use rushwind_authn::Authenticator as _;
-        let now = chrono::Utc::now().timestamp();
-        let claims = payload.to_access_claims(now, now + self.state.cfg.admin_access_secs);
-        let access = self
-            .state
-            .jwt
-            .create_identity(&rushwind_authn::AuthClaims(claims))
-            .expect("HS256 mint must not fail");
-        let refresh = crate::token::TokenStore::new_refresh_token();
-        (access, Some(refresh))
+        mint_pair_for(&self.state, payload)
     }
 }
 
@@ -211,6 +218,81 @@ fn auth_status_err(e: rushwind_http_binding::envelope::StatusError) -> Status {
         _ => tonic::Code::Unknown,
     };
     Status::with_details(code, e.message, details.to_string().into())
+}
+
+/// 密码授权的结果：直发令牌，或 MFA 挑战（仅 mfa_operation_id）。
+pub(crate) enum PasswordGrant {
+    Tokens {
+        payload: UserTokenPayload,
+        access: String,
+        refresh: Option<String>,
+        access_secs: i64,
+        refresh_secs: i64,
+    },
+    Challenge(LoginResponse),
+}
+
+/// 令牌对铸造（authentication / mfa 两处共用）。
+pub(crate) fn mint_pair_for(
+    state: &AppState,
+    payload: &UserTokenPayload,
+) -> (String, Option<String>) {
+    use rushwind_authn::Authenticator as _;
+    let now = chrono::Utc::now().timestamp();
+    let claims = payload.to_access_claims(now, now + state.cfg.admin_access_secs);
+    let access = state
+        .jwt
+        .create_identity(&rushwind_authn::AuthClaims(claims))
+        .expect("HS256 mint must not fail");
+    let refresh = crate::token::TokenStore::new_refresh_token();
+    (access, Some(refresh))
+}
+
+/// 登录 MFA 挑战上下文（`mfa:login:<op_id>`，5 分钟）——密码通过后的
+/// 最小主体；角色在挑战兑现时重解析（窗口内授权变更不放大）。
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct MfaLoginChallenge {
+    pub user_id: i64,
+    pub tenant_id: i64,
+    pub username: String,
+}
+
+/// 写登录挑战并返回只带 mfa_operation_id 的登录响应（对齐参考
+/// issueMfaChallenge：真 token 由前端跳动态码页走 VerifyMfaChallenge 兑换）。
+async fn issue_mfa_challenge(
+    state: &AppState,
+    user_id: i64,
+    tenant_id: i64,
+    username: &str,
+) -> Result<LoginResponse, Status> {
+    let op_id = format!("mfa-login-{}", uuid::Uuid::now_v7().simple());
+    let ctx = MfaLoginChallenge {
+        user_id,
+        tenant_id,
+        username: username.to_string(),
+    };
+    let raw = serde_json::to_string(&ctx).map_err(|e| Status::internal(e.to_string()))?;
+    let mut conn = state.redis.clone();
+    let _: Result<(), _> =
+        redis::AsyncCommands::set_ex(&mut conn, format!("mfa:login:{op_id}"), raw, 300u64)
+            .await
+            .map_err(|e| Status::internal(e.to_string()))?;
+    Ok(LoginResponse {
+        token_type: auth_v1::TokenType::Bearer as i32,
+        access_token: String::new(),
+        expires_in: 0,
+        refresh_token: None,
+        scope: None,
+        refresh_expires_in: None,
+        id_token: None,
+        mfa_operation_id: Some(op_id),
+        session_id: None,
+        mfa_enrollment_required: None,
+        must_change_password: None,
+        device_token: None,
+        dpop_jkt: None,
+        mtls_x5t_s256: None,
+    })
 }
 
 fn login_response(
@@ -249,19 +331,30 @@ impl auth_v1::authentication_service_server::AuthenticationService for Authentic
         let req = request.into_inner();
         let ip = ip.as_str();
         match auth_v1::GrantType::try_from(req.grant_type) {
-            Ok(auth_v1::GrantType::Password) => {
-                let (payload, access, refresh, asecs, rsecs) =
-                    self.grant_password(&req, ip).await?;
-                // Redis 令牌族登记（白名单 + 刷新行）。
-                let store = self.state.tokens(crate::token::ClientType::Admin);
-                store
-                    .add_token_pair(payload.user_id, &payload.jti, &access, refresh.as_deref())
-                    .await
-                    .map_err(Status::internal)?;
-                Ok(Response::new(login_response(
-                    &payload, access, refresh, asecs, rsecs,
-                )))
-            }
+            Ok(auth_v1::GrantType::Password) => match self.grant_password(&req, ip).await? {
+                PasswordGrant::Challenge(resp) => Ok(Response::new(resp)),
+                PasswordGrant::Tokens {
+                    payload,
+                    access,
+                    refresh,
+                    access_secs,
+                    refresh_secs,
+                } => {
+                    // Redis 令牌族登记（白名单 + 刷新行）。
+                    let store = self.state.tokens(crate::token::ClientType::Admin);
+                    store
+                        .add_token_pair(payload.user_id, &payload.jti, &access, refresh.as_deref())
+                        .await
+                        .map_err(Status::internal)?;
+                    Ok(Response::new(login_response(
+                        &payload,
+                        access,
+                        refresh,
+                        access_secs,
+                        refresh_secs,
+                    )))
+                }
+            },
             Ok(auth_v1::GrantType::RefreshToken) => self.do_refresh(&req).await,
             _ => Err(bad("grant_type must be password or refresh_token")),
         }
@@ -582,32 +675,53 @@ impl auth_v1::authentication_service_server::AuthenticationService for Authentic
         let plain = decrypt_login_credential(&req.new_password).map_err(|e| bad(&e))?;
         password_policy::validate(&self.state, &plain).await?;
         let hash = hash_password(&plain).map_err(|e| bad(&e))?;
-        // 凭据行按邮箱标识（EMAIL）优先，回退该邮箱用户的 USERNAME 行。
-        let row = sys_user_credentials::Entity::find()
+        // 凭据行定位：EMAIL 标识行优先；管理员建户用户（只有 USERNAME
+        // 行）按邮箱反查用户后取其任一凭据行。
+        let by_email = sys_user_credentials::Entity::find()
             .filter(sys_user_credentials::Column::DeletedAt.is_null())
-            .filter(
-                Condition::any()
-                    .add(
-                        Condition::all()
-                            .add(sys_user_credentials::Column::IdentityType.eq("EMAIL"))
-                            .add(sys_user_credentials::Column::Identifier.eq(&email)),
-                    )
-                    .add(
-                        Condition::all()
-                            .add(sys_user_credentials::Column::IdentityType.eq("USERNAME"))
-                            .add(sys_user_credentials::Column::Identifier.eq(&email)),
-                    ),
-            )
-            .one(&self.state.db)
+            .filter(sys_user_credentials::Column::Identifier.eq(&email))
+            .all(&self.state.db)
             .await
             .map_err(db_status)?;
+        let row = match by_email
+            .into_iter()
+            .find(|r| r.identity_type.as_deref() == Some("EMAIL"))
+        {
+            Some(row) => Some(row),
+            None => {
+                let user = sys_users::Entity::find()
+                    .filter(sys_users::Column::Email.eq(&email))
+                    .filter(sys_users::Column::DeletedAt.is_null())
+                    .one(&self.state.db)
+                    .await
+                    .map_err(db_status)?;
+                match user.map(|u| u.id) {
+                    Some(uid) => sys_user_credentials::Entity::find()
+                        .filter(sys_user_credentials::Column::DeletedAt.is_null())
+                        .filter(sys_user_credentials::Column::UserId.eq(uid))
+                        .one(&self.state.db)
+                        .await
+                        .map_err(db_status)?,
+                    None => None,
+                }
+            }
+        };
         let Some(row) = row else {
             return Err(not_found("user credential"));
         };
+        let revoked_user = row.user_id;
         let mut active: sys_user_credentials::ActiveModel = row.into();
         active.credential = Set(Some(hash));
         active.updated_at = Set(Some(store::now()));
         active.update(&self.state.db).await.map_err(db_status)?;
+        // 密码重置即全端踢出（旧令牌族吊销）。
+        if let Some(uid) = revoked_user {
+            let _ = self
+                .state
+                .tokens(crate::token::ClientType::Admin)
+                .revoke_user_tokens(uid)
+                .await;
+        }
         Ok(Response::new(pbjson_types::Empty {}))
     }
 

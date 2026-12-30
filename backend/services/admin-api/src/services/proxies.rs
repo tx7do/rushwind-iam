@@ -1,3 +1,4 @@
+// emitted 44 proxy impls
 //! Generated thin-BFF proxies — a table of `passthrough_proxy!`
 //! invocations, one per BFF face (see services/proxy_kit.rs for the
 //! pass/drop/stub/hand method kinds; the BFF and domain methods share
@@ -369,10 +370,10 @@ passthrough_proxy! {
                 -> authentication_v1::GenerateBackupCodesResponse,
             pass list_backup_codes(authentication_v1::ListBackupCodesRequest)
                 -> authentication_v1::ListBackupCodesResponse,
-            stub start_m_f_a_challenge(authentication_v1::StartMfaChallengeRequest)
-                -> authentication_v1::StartMfaChallengeResponse,
-            stub verify_m_f_a_challenge(authentication_v1::VerifyMfaChallengeRequest)
-                -> authentication_v1::VerifyMfaChallengeResponse,
+            renamed start_m_f_a_challenge(authentication_v1::StartMfaChallengeRequest)
+                -> authentication_v1::StartMfaChallengeResponse => start_mfa_challenge,
+            renamed verify_m_f_a_challenge(authentication_v1::VerifyMfaChallengeRequest)
+                -> authentication_v1::VerifyMfaChallengeResponse => verify_mfa_challenge,
         ]
     }
 }
@@ -906,7 +907,8 @@ passthrough_proxy! {
             pass user_exists(identity_v1::UserExistsRequest) -> identity_v1::UserExistsResponse,
             pass batch_create(identity_v1::BatchCreateUsersRequest)
                 -> identity_v1::BatchCreateUsersResponse,
-            stub edit_user_password(identity_v1::EditUserPasswordRequest) -> pbjson_types::Empty,
+            hand edit_user_password(identity_v1::EditUserPasswordRequest)
+                -> pbjson_types::Empty => edit_user_password,
         ]
     }
 }
