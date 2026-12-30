@@ -660,7 +660,7 @@ const formSchema = computed((): VbenFormSchema[] => {
         v-if="captchaConfig && loginTab === 'password'"
         class="mt-3 flex flex-col items-center"
       >
-        <div id="gowind-captcha-box"></div>
+        <div id="rushwind-captcha-box"></div>
         <p v-if="captchaError" class="text-destructive mt-1 text-sm">
           {{ captchaError }}
         </p>

@@ -256,7 +256,7 @@ function buildRowActions(): TableAction[] {
         "
         @confirm="() => handleSyncPermissions()"
       >
-        <a-button class="gowind-btn-warning-outline mr-2" :loading="isSyncing">
+        <a-button class="rushwind-btn-warning-outline mr-2" :loading="isSyncing">
           {{ $t('page.permission.button.syncPermissions') }}
         </a-button>
       </a-popconfirm>

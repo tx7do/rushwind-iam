@@ -4,7 +4,7 @@
 
 ## 你在哪里
 
-GoWind IAM 管理后台:Vue 3 + TS + Vite + Ant Design Vue,vue-vben-admin v5 的
+RushWind IAM 管理后台:Vue 3 + TS + Vite + Ant Design Vue,vue-vben-admin v5 的
 pnpm monorepo(应用 `@vben/web-antd`,入口 `apps/admin`)。
 接入 SDK 在仓库根 [sdk/](../../sdk/README.md)(Go 端先行,已迁出 frontend)。
 

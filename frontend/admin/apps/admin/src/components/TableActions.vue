@@ -28,7 +28,7 @@ import { $t } from '#/locales';
  *     ];
  *   }
  *
- * 语义色：danger 红墨；success 走 --gowind-success-text 文字档（填充级 success 对白底
+ * 语义色：danger 红墨；success 走 --rushwind-success-text 文字档（填充级 success 对白底
  * 对比度不足，见设计语言 §2.1；scoped 样式用 0-4-0 特异性压过 framework 的 0-3-0 蓝）。
  * 「更多」菜单项仅识别 danger（antdv 菜单无 success 语义）。
  * 按钮点击一律 @click.stop，行内可展开/可选中行的页面无需各自处理。
@@ -180,10 +180,10 @@ function menuItems() {
 /* 0-4-0 特异性压过 framework 全局 .ant-btn.ant-btn-link:not(.ant-btn-dangerous)（0-3-0 !important）
    的主色蓝——否则这里的 success 文字档被整体改写，success 钮一直是蓝的。 */
 :deep(.ant-btn.success-link.success-link) {
-  color: var(--gowind-success-text) !important;
+  color: var(--rushwind-success-text) !important;
 }
 
 :deep(.ant-btn.success-link.success-link:hover) {
-  color: color-mix(in srgb, var(--gowind-success-text) 90%, white) !important;
+  color: color-mix(in srgb, var(--rushwind-success-text) 90%, white) !important;
 }
 </style>

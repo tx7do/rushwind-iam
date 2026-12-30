@@ -406,7 +406,7 @@ async function handleEnableChanged(row: any, checked: boolean) {
           "
           @confirm="handleStartAllTask()"
         >
-          <a-button class="gowind-btn-success-outline mr-2" :icon="h(LucidePlay)">
+          <a-button class="rushwind-btn-success-outline mr-2" :icon="h(LucidePlay)">
             {{ $t('page.task.button.startAll') }}
           </a-button>
         </a-popconfirm>
@@ -421,7 +421,7 @@ async function handleEnableChanged(row: any, checked: boolean) {
           "
           @confirm="handleStopAllTask()"
         >
-          <a-button class="gowind-btn-danger-outline mr-2" :icon="h(LucidePause)">
+          <a-button class="rushwind-btn-danger-outline mr-2" :icon="h(LucidePause)">
             {{ $t('page.task.button.stopAll') }}
           </a-button>
         </a-popconfirm>
@@ -436,7 +436,7 @@ async function handleEnableChanged(row: any, checked: boolean) {
           "
           @confirm="handleRestartAllTask()"
         >
-          <a-button class="gowind-btn-warning-outline mr-2" :icon="h(LucideRotateCw)">
+          <a-button class="rushwind-btn-warning-outline mr-2" :icon="h(LucideRotateCw)">
             {{ $t('page.task.button.restartAll') }}
           </a-button>
         </a-popconfirm>
