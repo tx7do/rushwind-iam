@@ -1367,7 +1367,7 @@ pub async fn tenant_branding(
             .brand_display_name
             .clone()
             .or(row.name)
-            .unwrap_or_else(|| "GoWind IAM".to_string()),
+            .unwrap_or_else(|| "RushWind IAM".to_string()),
         logo_url: row.logo_url.unwrap_or_default(),
         primary_color: row.brand_primary_color.unwrap_or_default(),
         login_domain: row.brand_login_domain.unwrap_or_default(),

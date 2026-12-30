@@ -1,5 +1,5 @@
 {
-  "pageTitle": "GoWind IAM Identity Provider",
+  "pageTitle": "RushWind IAM Identity Provider",
   "pageDesc": "Standard OIDC / OAuth 2.0 single sign-on · zero-adaptation onboarding · fully open source",
   "loginSubtitle": "Enter your account credentials to access the admin console",
   "ssoLogin": "Enterprise SSO Login",

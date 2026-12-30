@@ -12,7 +12,7 @@ defineOptions({
 });
 
 withDefaults(defineProps<Props>(), {
-  companyName: 'GoWind Admin',
+  companyName: 'RushWind Admin',
   companySiteLink: '',
   date: '2026',
   icp: '',

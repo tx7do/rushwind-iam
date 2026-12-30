@@ -47,7 +47,7 @@
     },
     "overview": {
       "title": "Overview",
-      "welcome": "Welcome to the GoWind IAM admin console",
+      "welcome": "Welcome to the RushWind IAM admin console",
       "refresh": "Refresh",
       "updatedAt": "Updated at {time}",
       "loadFailed": "Failed to load login statistics, please try again later",

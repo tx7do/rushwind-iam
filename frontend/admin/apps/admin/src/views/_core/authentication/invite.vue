@@ -114,7 +114,7 @@ onMounted(() => {
         <Alert
           v-if="invitation.inviterName"
           class="mb-4"
-          :message="`${invitation.inviterName} 邀请你加入${invitation.tenantName ? `「${invitation.tenantName}」` : ' GoWind Admin'}`"
+          :message="`${invitation.inviterName} 邀请你加入${invitation.tenantName ? `「${invitation.tenantName}」` : ' RushWind Admin'}`"
           show-icon
           type="info"
         />

@@ -91,7 +91,7 @@ let captchaWidgetMounted = false;
 function loadCaptchaScript() {
   if (captchaWidgetMounted) return;
   captchaWidgetMounted = true;
-  (window as any).onGoWindCaptchaToken = (token: string) => {
+  (window as any).onRushWindCaptchaToken = (token: string) => {
     captchaToken.value = token || '';
   };
   const src =
@@ -111,7 +111,7 @@ function loadCaptchaScript() {
 
 /** 显式渲染 widget（避免依赖 DOM 扫描时序）。 */
 function renderCaptchaWidget() {
-  const el = document.querySelector('#gowind-captcha-box');
+  const el = document.querySelector('#rushwind-captcha-box');
   if (!el || captchaWidgetId.value) return;
   const cfg = captchaConfig.value;
   if (!cfg) return;

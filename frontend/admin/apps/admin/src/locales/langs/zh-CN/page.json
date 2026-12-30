@@ -47,7 +47,7 @@
     },
     "overview": {
       "title": "概览",
-      "welcome": "欢迎使用 GoWind IAM 统一认证中心管理控制台",
+      "welcome": "欢迎使用锐风 IAM 统一认证中心管理控制台",
       "refresh": "刷新数据",
       "updatedAt": "更新于 {time}",
       "loadFailed": "登录数据加载失败，请稍后重试",

@@ -30,8 +30,8 @@ const defaultPreferences: Preferences = {
     styleType: 'normal',
   },
   copyright: {
-    companyName: 'GoWind',
-    companySiteLink: 'https://www.gowind.dev',
+    companyName: 'RushWind',
+    companySiteLink: 'https://github.com/tx7do/rushwind-iam',
     date: '2026',
     enable: true,
     icp: '',
