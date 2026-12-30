@@ -14,7 +14,7 @@
 [![last commit](https://img.shields.io/github/last-commit/tx7do/rushwind-iam?label=last%20commit&color=8A8A2E)](https://github.com/tx7do/rushwind-iam/commits)
 [![PRs Welcome](https://img.shields.io/badge/PRs-Welcome-2EA043)](https://github.com/tx7do/rushwind-iam/pulls)
 
-**English** | [中文](./README.zh-CN.md)
+**English** | [中文](./README.zh-CN.md) | [日本語](./README.ja-JP.md)
 
 </div>
 
