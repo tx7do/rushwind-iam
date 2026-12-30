@@ -8,6 +8,8 @@ members = ["crates/*", "services/*"]
 # 均已支持，只有构建期校验器收紧）。上游放行后撤除本 patch。
 [patch."https://github.com/tx7do/rushwind"]
 rushwind-gen-http = { path = "vendor/rushwind-gen-http" }
+# 位置化路由模板配套：glue 的 path-var 捕获按 `v{idx}` 位置回退。
+rushwind-http-binding = { path = "vendor/rushwind-http-binding" }
 
 [workspace.package]
 version = "0.0.1"

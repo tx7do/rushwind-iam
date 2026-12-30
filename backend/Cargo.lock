@@ -3087,7 +3087,6 @@ dependencies = [
 [[package]]
 name = "rushwind-http-binding"
 version = "0.1.0"
-source = "git+https://github.com/tx7do/rushwind?rev=3f14461e5745801fb48c4c6b9901539f10eddaa8#3f14461e5745801fb48c4c6b9901539f10eddaa8"
 dependencies = [
  "axum",
  "base64 0.22.1",

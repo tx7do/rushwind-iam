@@ -217,7 +217,12 @@ pub(crate) fn emit_routes(out: &mut String, routes: &[RouteData], shadow: &[bool
     for (idx, r) in routes.iter().enumerate() {
         let _ = writeln!(out, "        RouteSpec {{");
         let _ = writeln!(out, "            method: {},", rust_str(&r.method));
-        let _ = writeln!(out, "            path: {},", rust_str(&r.path));
+        // IAM 局部放宽（与 extract.rs 的 dotted-var 放行配套）：路由
+        // 模板的变量名统一改写为按位置命名的 `v0/v1/...`——matchit
+        // （axum 0.8 路由树）要求同一前缀同一位置的参数名一致
+        // （`{data.id}` 与 `{id}` 会在插入时冲突）。wire.path_vars 仍
+        // 携带原始字段名，glue 的位置回退读取捕获。
+        let _ = writeln!(out, "            path: {},", rust_str(&canonicalize_path(&r.path)));
         let _ = writeln!(
             out,
             "            operation_id: {},",
@@ -553,4 +558,24 @@ pub mod mounts {{"
         let _ = writeln!(out, "    }}");
     }
     let _ = writeln!(out, "}}");
+}
+
+/// 路由模板变量位置化：`{data.id}`/`{id}` → `{v0}`（按出现序编号）。
+/// matchit 要求同一前缀同一位置参数名一致；字段名由 wire.path_vars
+/// 保留，glue 按 `v{idx}` 回退取捕获（见 vendored rushwind-http-binding）。
+fn canonicalize_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len() + 8);
+    let mut idx = 0usize;
+    let mut rest = path;
+    while let Some(start) = rest.find('{') {
+        let Some(end) = rest[start..].find('}').map(|i| start + i) else {
+            return path.to_string();
+        };
+        out.push_str(&rest[..start]);
+        out.push_str(&format!("{{v{idx}}}"));
+        idx += 1;
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    out
 }

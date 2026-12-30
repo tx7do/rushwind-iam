@@ -11,7 +11,7 @@ use tonic::{Request, Response, Status};
 
 use crate::state::{bad, db_status, not_found, ts_to_proto, AppState};
 use store::crypto::{decrypt_login_credential, hash_password, verify_password};
-use store::entities::sys_user_credentials;
+use store::entities::{sys_user_credentials, sys_users};
 use store::paging::fetch_paged;
 
 use cred_v1::user_credential::IdentityType;
@@ -309,10 +309,40 @@ impl cred_v1::user_credential_service_server::UserCredentialService for UserCred
         request: Request<cred_v1::ResetCredentialRequest>,
     ) -> Result<Response<pbjson_types::Empty>, Status> {
         let req = request.into_inner();
-        let row = self
+        // 重置/首次设密：凭据行缺失时按标识符建户凭据（邀请注册语义）。
+        let row = match self
             .find_by_identifier(req.identity_type, &req.identifier)
             .await?
-            .ok_or_else(|| not_found("user credential"))?;
+        {
+            Some(row) => Some(row),
+            None => {
+                let user = sys_users::Entity::find()
+                    .filter(
+                        sea_orm::Condition::any()
+                            .add(sys_users::Column::Username.eq(&req.identifier))
+                            .add(sys_users::Column::Email.eq(&req.identifier)),
+                    )
+                    .filter(sys_users::Column::DeletedAt.is_null())
+                    .one(&self.state.db)
+                    .await
+                    .map_err(db_status)?;
+                let user = user.ok_or_else(|| not_found("user"))?;
+                let active = sys_user_credentials::ActiveModel {
+                    tenant_id: Set(user.tenant_id),
+                    user_id: Set(Some(user.id)),
+                    identity_type: Set(Some(identity_type_to_str(req.identity_type).to_string())),
+                    identifier: Set(Some(req.identifier.clone())),
+                    credential_type: Set(Some("PASSWORD".to_string())),
+                    credential: Set(None),
+                    is_primary: Set(Some(true)),
+                    status: Set(Some("ENABLED".to_string())),
+                    created_at: Set(Some(store::now())),
+                    ..Default::default()
+                };
+                Some(active.insert(&self.state.db).await.map_err(db_status)?)
+            }
+        };
+        let row = row.ok_or_else(|| not_found("user credential"))?;
         let plain = if req.need_decrypt {
             decrypt_login_credential(&req.new_credential).map_err(|e| bad(&e))?
         } else {

@@ -188,10 +188,17 @@ impl FederationServiceTrait for FederationService {
     }
 }
 
-// ── TenantConfig（identity 包；export/import 骨架）──────────────────
+// ── TenantConfig（identity 包；export/import）───────────────────────
+
+use sea_orm::TransactionTrait;
+use store::entities::{iam_applications, sys_org_units, sys_positions, sys_roles};
 
 pub struct TenantConfigService {
     pub state: Arc<AppState>,
+}
+
+fn ts_str(v: Option<String>) -> String {
+    v.unwrap_or_default()
 }
 
 #[async_trait::async_trait]
@@ -202,34 +209,278 @@ impl TenantConfigServiceTrait for TenantConfigService {
     ) -> Result<Response<TenantConfigExport>, Status> {
         let req = request.into_inner();
         let tenant_id = req.tenant_id;
-        // 简化导出：返回租户行的 auth_flow_json + 品牌字段。
         let tenant = store::entities::sys_tenants::Entity::find_by_id(tenant_id)
             .one(&self.state.db)
             .await
             .map_err(db_status)?
             .ok_or_else(|| not_found("tenant"))?;
-        let config_json = serde_json::json!({
-            "name": tenant.name,
-            "code": tenant.code,
-            "auth_flow_json": tenant.auth_flow_json,
-            "brand_display_name": tenant.brand_display_name,
-            "brand_primary_color": tenant.brand_primary_color,
-            "brand_login_domain": tenant.brand_login_domain,
-        });
-        let _ = &config_json;
+        let tenant_snap = identity_v1::TenantSnapshot {
+            id: tenant.id,
+            code: ts_str(tenant.code),
+            name: ts_str(tenant.name),
+            status: ts_str(tenant.status),
+            logo_url: ts_str(tenant.logo_url),
+            brand_display_name: ts_str(tenant.brand_display_name),
+            brand_primary_color: ts_str(tenant.brand_primary_color),
+            brand_login_domain: ts_str(tenant.brand_login_domain),
+            remark: ts_str(tenant.remark),
+            auth_flow_json: ts_str(tenant.auth_flow_json),
+        };
+        // 角色 / 应用 / 身份源 / 组织 / 岗位（租户域快照）
+        let roles = sys_roles::Entity::find()
+            .filter(sys_roles::Column::TenantId.eq(tenant_id))
+            .filter(sys_roles::Column::DeletedAt.is_null())
+            .all(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        let role_snaps = roles
+            .into_iter()
+            .map(|r| identity_v1::RoleExport {
+                id: r.id,
+                code: ts_str(r.code),
+                name: ts_str(r.name),
+                description: ts_str(r.description),
+                r#type: "TENANT".to_string(),
+                status: r.status,
+                parent_code: String::new(),
+                permission_codes: Vec::new(),
+            })
+            .collect();
+        let apps = iam_applications::Entity::find()
+            .filter(iam_applications::Column::TenantId.eq(tenant_id))
+            .filter(iam_applications::Column::DeletedAt.is_null())
+            .all(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        let app_snaps = apps
+            .into_iter()
+            .map(|a| identity_v1::ApplicationExport {
+                client_id: a.client_id,
+                name: a.name,
+                logo_url: ts_str(a.logo_url),
+                description: ts_str(a.description),
+                status: a.status,
+                has_client_secret: a.client_secret_hash.is_some(),
+                backchannel_logout_uri: a.backchannel_logout_uri,
+                frontchannel_logout_uri: a.frontchannel_logout_uri,
+                remark: ts_str(a.remark),
+                custom_claims_json: ts_str(a.custom_claims_json),
+                saml_config_json: ts_str(a.saml_config_json),
+                grant_types: Vec::new(),
+                redirect_uris: Vec::new(),
+                scopes: Vec::new(),
+            })
+            .collect();
+        let idps = sys_identity_providers::Entity::find()
+            .filter(sys_identity_providers::Column::DeletedAt.is_null())
+            .all(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        let idp_snaps = idps
+            .into_iter()
+            .map(|p| identity_v1::IdentityProviderExport {
+                name: p.name,
+                r#type: p.r#type,
+                display_name: ts_str(p.display_name),
+                icon_url: ts_str(p.icon_url),
+                // include_secrets=false 时配置掩码（不出域）。
+                config: if req.include_secrets {
+                    ts_str(p.config)
+                } else {
+                    String::new()
+                },
+                config_masked: !req.include_secrets,
+                enabled: p.enabled,
+                sort_order: p.sort_order,
+                email_domains: Vec::new(),
+            })
+            .collect();
+        let orgs = sys_org_units::Entity::find()
+            .filter(sys_org_units::Column::TenantId.eq(tenant_id))
+            .filter(sys_org_units::Column::DeletedAt.is_null())
+            .all(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        let org_snaps = orgs
+            .into_iter()
+            .map(|o| identity_v1::OrgUnitSnapshot {
+                id: o.id,
+                parent_id: o.parent_id.unwrap_or(0),
+                code: ts_str(o.code),
+                name: o.name,
+                sort_order: o.sort_order.unwrap_or(0) as i32,
+                status: o.status,
+                r#type: String::new(),
+            })
+            .collect();
+        let positions = sys_positions::Entity::find()
+            .filter(sys_positions::Column::TenantId.eq(tenant_id))
+            .filter(sys_positions::Column::DeletedAt.is_null())
+            .all(&self.state.db)
+            .await
+            .map_err(db_status)?;
+        let pos_snaps = positions
+            .into_iter()
+            .map(|p| identity_v1::PositionSnapshot {
+                id: p.id,
+                code: p.code,
+                name: p.name,
+                sort_order: p.sort_order.unwrap_or(0) as i32,
+                status: p.status,
+            })
+            .collect();
         Ok(Response::new(TenantConfigExport {
             format_version: 1,
             exported_at: store::now().to_rfc3339(),
             tenant_id,
-            ..Default::default()
+            tenant: Some(tenant_snap),
+            org_units: org_snaps,
+            positions: pos_snaps,
+            roles: role_snaps,
+            applications: app_snaps,
+            identity_providers: idp_snaps,
         }))
     }
 
     async fn import_tenant_config(
         &self,
-        _request: Request<ImportTenantConfigRequest>,
+        request: Request<ImportTenantConfigRequest>,
     ) -> Result<Response<identity_v1::ImportTenantConfigResponse>, Status> {
-        // 导入需要事务化的配置合并（Phase 3 接缝）。
-        Err(Status::unimplemented("config import requires merge logic"))
+        let req = request.into_inner();
+        let Some(data) = req.data else {
+            return Err(Status::invalid_argument("data required"));
+        };
+        let tenant_id = data.tenant_id;
+        // 事务化合并：角色按 code、应用按 client_id、身份源按 name
+        // upsert（dry_run 只清点不落库——回滚事务）。
+        let txn = self.state.db.begin().await.map_err(db_status)?;
+        let mut resp = identity_v1::ImportTenantConfigResponse {
+            dry_run: req.dry_run,
+            ..Default::default()
+        };
+        for role in &data.roles {
+            if role.code.is_empty() {
+                continue;
+            }
+            let existing = sys_roles::Entity::find()
+                .filter(sys_roles::Column::TenantId.eq(tenant_id))
+                .filter(sys_roles::Column::Code.eq(&role.code))
+                .filter(sys_roles::Column::DeletedAt.is_null())
+                .one(&txn)
+                .await
+                .map_err(db_status)?;
+            if let Some(row) = existing {
+                if !req.dry_run {
+                    let mut active: sys_roles::ActiveModel = row.into();
+                    active.name = Set(Some(role.name.clone()));
+                    active.description = Set(Some(role.description.clone()));
+                    active.status = Set(role.status.clone());
+                    active.updated_at = Set(Some(store::now()));
+                    active.update(&txn).await.map_err(db_status)?;
+                }
+                resp.roles_updated += 1;
+            } else {
+                if !req.dry_run {
+                    let active = sys_roles::ActiveModel {
+                        tenant_id: Set(Some(tenant_id)),
+                        code: Set(Some(role.code.clone())),
+                        name: Set(Some(role.name.clone())),
+                        description: Set(Some(role.description.clone())),
+                        status: Set(role.status.clone()),
+                        created_at: Set(Some(store::now())),
+                        ..Default::default()
+                    };
+                    active.insert(&txn).await.map_err(db_status)?;
+                }
+                resp.roles_created += 1;
+            }
+        }
+        for app in &data.applications {
+            let existing = iam_applications::Entity::find()
+                .filter(iam_applications::Column::TenantId.eq(tenant_id))
+                .filter(iam_applications::Column::ClientId.eq(&app.client_id))
+                .filter(iam_applications::Column::DeletedAt.is_null())
+                .one(&txn)
+                .await
+                .map_err(db_status)?;
+            if let Some(row) = existing {
+                if !req.dry_run {
+                    let mut active: iam_applications::ActiveModel = row.into();
+                    active.name = Set(app.name.clone());
+                    active.status = Set(app.status.clone());
+                    active.backchannel_logout_uri = Set(app.backchannel_logout_uri.clone());
+                    active.frontchannel_logout_uri = Set(app.frontchannel_logout_uri.clone());
+                    active.updated_at = Set(Some(store::now()));
+                    active.update(&txn).await.map_err(db_status)?;
+                }
+                resp.applications_updated += 1;
+            } else {
+                if !req.dry_run {
+                    let active = iam_applications::ActiveModel {
+                        tenant_id: Set(tenant_id),
+                        name: Set(app.name.clone()),
+                        client_id: Set(app.client_id.clone()),
+                        status: Set(app.status.clone()),
+                        backchannel_logout_uri: Set(app.backchannel_logout_uri.clone()),
+                        frontchannel_logout_uri: Set(app.frontchannel_logout_uri.clone()),
+                        created_at: Set(Some(store::now())),
+                        ..Default::default()
+                    };
+                    active.insert(&txn).await.map_err(db_status)?;
+                }
+                resp.applications_created += 1;
+            }
+        }
+        for idp in &data.identity_providers {
+            let existing = sys_identity_providers::Entity::find()
+                .filter(sys_identity_providers::Column::Name.eq(&idp.name))
+                .filter(sys_identity_providers::Column::DeletedAt.is_null())
+                .one(&txn)
+                .await
+                .map_err(db_status)?;
+            let config = if idp.config_masked {
+                ""
+            } else {
+                idp.config.as_str()
+            };
+            if let Some(row) = existing {
+                if !req.dry_run {
+                    let mut active: sys_identity_providers::ActiveModel = row.into();
+                    active.display_name = Set(Some(idp.display_name.clone()));
+                    active.icon_url = Set(Some(idp.icon_url.clone()));
+                    if !config.is_empty() {
+                        active.config = Set(Some(config.to_string()));
+                    }
+                    active.enabled = Set(idp.enabled);
+                    active.sort_order = Set(idp.sort_order);
+                    active.updated_at = Set(Some(store::now()));
+                    active.update(&txn).await.map_err(db_status)?;
+                }
+                resp.identity_providers_updated += 1;
+            } else {
+                if !req.dry_run {
+                    let active = sys_identity_providers::ActiveModel {
+                        tenant_id: Set(Some(tenant_id)),
+                        name: Set(idp.name.clone()),
+                        r#type: Set(idp.r#type.clone()),
+                        display_name: Set(Some(idp.display_name.clone())),
+                        icon_url: Set(Some(idp.icon_url.clone())),
+                        config: Set((!config.is_empty()).then(|| config.to_string())),
+                        enabled: Set(idp.enabled),
+                        sort_order: Set(idp.sort_order),
+                        created_at: Set(Some(store::now())),
+                        ..Default::default()
+                    };
+                    active.insert(&txn).await.map_err(db_status)?;
+                }
+                resp.identity_providers_created += 1;
+            }
+        }
+        if req.dry_run {
+            txn.rollback().await.map_err(db_status)?;
+        } else {
+            txn.commit().await.map_err(db_status)?;
+        }
+        Ok(Response::new(resp))
     }
 }

@@ -19,6 +19,8 @@ use store::entities::{iam_authorization_codes, sys_tasks};
 
 use crate::state::AppState;
 
+use proto::proto::permission::service::v1 as perm_v1;
+
 const TICK_SECS: u64 = 300; // 5 分钟（对齐 notification_delivery_sweep 的 cron）
 
 /// 内置任务注册（幂等：按 type_name 收敛）。
@@ -27,6 +29,8 @@ pub async fn seed_registry(db: &sea_orm::DatabaseConnection) -> Result<(), sea_o
     let builtins = [
         ("oidc:auth-code-cleanup", "授权码过期清理"),
         ("audit:token-cleanup", "刷新令牌登记清理"),
+        ("dynamic_group_reconcile", "动态组成员重算"),
+        ("privilege_elevation_expire", "JIT 特权到期回收"),
     ];
     for (type_name, remark) in builtins {
         let existing = sys_tasks::Entity::find()
@@ -52,20 +56,60 @@ pub async fn seed_registry(db: &sea_orm::DatabaseConnection) -> Result<(), sea_o
 }
 
 /// 读启用的任务名集合。
-async fn enabled_tasks(db: &sea_orm::DatabaseConnection) -> Vec<String> {
-    sys_tasks::Entity::find()
+async fn enabled_tasks(state: &AppState) -> Vec<String> {
+    let rows = sys_tasks::Entity::find()
         .filter(sys_tasks::Column::Enable.eq(true))
-        .all(db)
+        .all(&state.db)
         .await
-        .unwrap_or_default()
-        .into_iter()
+        .unwrap_or_default();
+    // BFF periodic 面的开关台账（iam:config:periodic_enabled）为显式
+    // 覆写：任务名命中 false 时不跑（对齐参考的 yaml 开关热读语义）。
+    let overrides: std::collections::HashMap<String, bool> = {
+        use redis::AsyncCommands;
+        let mut conn = state.redis.clone();
+        let raw: Option<String> = conn.get("iam:config:periodic_enabled").await.ok().flatten();
+        raw.and_then(|r| serde_json::from_str(&r).ok())
+            .unwrap_or_default()
+    };
+    rows.into_iter()
         .filter_map(|t| t.type_name)
+        .filter(|name| overrides.get(name).copied().unwrap_or(true))
         .collect()
 }
 
 /// 内置任务面。
-async fn run_task(state: &AppState, type_name: &str) -> Option<String> {
+async fn run_task(state: std::sync::Arc<AppState>, type_name: &str) -> Option<String> {
     match type_name {
+        "dynamic_group_reconcile" => {
+            let svc = crate::service::permission_domain_services::DynamicGroupService {
+                state: std::sync::Arc::clone(&state),
+            };
+            let req = tonic::Request::new(perm_v1::ReconcileAllDynamicGroupsRequest {
+                prune: Some(true),
+            });
+            match <crate::service::permission_domain_services::DynamicGroupService as perm_v1::dynamic_group_service_server::DynamicGroupService>::reconcile_all(
+                &svc, req,
+            )
+            .await
+            {
+                Ok(r) => Some(format!("reconciled {} groups", r.into_inner().results.len())),
+                Err(_) => None,
+            }
+        }
+        "privilege_elevation_expire" => {
+            let svc = crate::service::permission_domain_services::PrivilegeElevationService {
+                state: std::sync::Arc::clone(&state),
+            };
+            let req = tonic::Request::new(perm_v1::ExpirePrivilegeElevationsRequest { user_id: 0 });
+            match <crate::service::permission_domain_services::PrivilegeElevationService as perm_v1::privilege_elevation_service_server::PrivilegeElevationService>::expire(
+                &svc, req,
+            )
+            .await
+            {
+                Ok(r) => Some(format!("expired {} elevations", r.into_inner().expired)),
+                Err(_) => None,
+            }
+        }
         "oidc:auth-code-cleanup" => {
             let result = iam_authorization_codes::Entity::delete_many()
                 .filter(iam_authorization_codes::Column::ExpiresAt.lt(store::now()))
@@ -109,9 +153,9 @@ pub async fn run(state: Arc<AppState>) {
     let mut interval = tokio::time::interval(std::time::Duration::from_secs(TICK_SECS));
     loop {
         interval.tick().await;
-        let enabled = enabled_tasks(&state.db).await;
+        let enabled = enabled_tasks(&state).await;
         for name in &enabled {
-            if let Some(detail) = run_task(&state, name).await {
+            if let Some(detail) = run_task(std::sync::Arc::clone(&state), name).await {
                 tracing::info!(task = name, detail, "periodic task ran");
             }
         }

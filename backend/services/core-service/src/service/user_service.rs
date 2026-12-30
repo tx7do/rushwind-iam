@@ -73,7 +73,15 @@ fn user_active(data: &User) -> sys_users::ActiveModel {
         description: Set(data.description.clone()),
         remark: Set(data.remark.clone()),
         extra_attributes: Set(data.extra_attributes.clone()),
-        status: Set(data.status.map(user_status_to_str).map(str::to_string)),
+        // 状态缺省 NORMAL（ent 默认 ACTIVE 语义；邀请注册等链路不带
+        // status 字段落户，空串会被登录链的 active 门拦下）。
+        status: Set(Some(
+            user_status_to_str(
+                data.status
+                    .unwrap_or(identity_v1::user::Status::Normal as i32),
+            )
+            .to_string(),
+        )),
         ..Default::default()
     }
 }
