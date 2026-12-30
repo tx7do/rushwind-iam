@@ -11,6 +11,7 @@ pub mod constants;
 pub mod context;
 pub mod dict_entry_service;
 pub mod dict_type_service;
+pub mod directory_sync_service;
 pub mod federation_services;
 pub mod language_service;
 pub mod menu_service;

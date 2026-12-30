@@ -44,6 +44,7 @@ use proto::proto::dict::service::v1::{
     language_service_server::LanguageServiceServer,
 };
 use proto::proto::identity::service::v1::{
+    directory_sync_service_server::DirectorySyncServiceServer,
     federation_service_server::FederationServiceServer,
     tenant_config_service_server::TenantConfigServiceServer,
 };
@@ -226,6 +227,11 @@ pub fn registry(state: Arc<AppState>) -> tonic::service::Routes {
         ))
         .add_service(NotificationServiceServer::new(
             crate::service::notification_services::NotificationService {
+                state: Arc::clone(&state),
+            },
+        ))
+        .add_service(DirectorySyncServiceServer::new(
+            crate::service::directory_sync_service::DirectorySyncService {
                 state: Arc::clone(&state),
             },
         ))
