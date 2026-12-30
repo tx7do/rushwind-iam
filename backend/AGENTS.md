@@ -244,4 +244,13 @@ bash scripts/oidc-smoke.sh
   - **BFF authentication 面**：9 桩转 core 转发（注册×2/OTP×2/重置×2/换绑×2/impersonate）；login/login_by_otp/impersonate 共用 `finish_login` 收口（锁定计数/审计/Cookie 对）；
   - **`scripts/e2e-test.sh` 沉淀**（替换 CMS 时代旧稿）：登录→注册链（码自 Redis 台账取）→OTP 链→密码策略执行→风险台账→impersonation，9 断言全过且可重复（code_prep 清节流键 + 每轮随机 X-Forwarded-For 防频控桶共享）。
 - **运行时冒烟全绿**：登录链 → 动态组（建/列/查 {v0} 路由/preview/reconcile）→ permission-policies（{v0} 路由族）→ hooks（toggle/configs/deliveries 代理 + 引擎派发验证）→ 邀请全流程（create→公开 get→accept（GETDEL+建户+设密+状态 NORMAL）→复用 404）→ 邀请用户登录（密码验证通过、403 insufficient authority = sys:access_backend 门槛正确生效）→ SCIM tokens/targets → relation tuples（create/export；**注意** `GET /relation-tuples/check` 被影子分析标记 shadowed 不注册——框架 mux 一致性约定，静态段被同级 `{v0}` 参数路由吸收，Check 经 gRPC 可用）→ JIT 提权（create→approve→active→expires_at 落库）→ risk events → federation → profile（authorized-apps/改密）→ 周期任务台账 → **e2e-test.sh（9/9）**。
+- **已落（Phase 6——业务闭环批次）**：
+  - **MFA 登录强制闭环**：登录链 MFA 闸（注册 ENABLED TOTP → 不发令牌，`mfa:login:<op>` 挑战 5 分钟，响应仅 mfa_operation_id）；VerifyMfaChallenge 兑现（TOTP 校验/失败 3 次作废 → 状态复核 → 权威重解析 → 铸对 + 令牌族登记，session_token = access）；BFF mfa 面两桩转实转发（verify 免鉴权白名单）；
+  - **管理员改密**：User 面路径参数 → behaviors 搬运 → 域 ResetCredential（AES 信封解包 + 策略校验 + 令牌吊销）；
+  - **close_account 自助注销**：仅本人闸 → 软删 + CLOSED + 凭据停用 + 双族令牌吊销；
+  - **改密/重置/删户全端踢出**：update 改密分支 / reset_password_by_code / change_credential / reset_credential / user delete 全部吊销旧令牌族；
+  - **动态组增量重算**：user update 后 spawn ReconcileUser（属性变更即时生效，周期任务兜底）；
+  - **hook 事件补全**：tenant.created / user.updated / user.deleted 接线（连同此前 5 类共 8 类）；
+  - **重复 enroll 修复**：(tenant,uid,method) 唯一索引非 partial——软删行仍占位，重复注册改原行复用（update 而非删+插）；
+  - **e2e-test.sh 扩至 14 断言全过**（MFA 全链路：密码→挑战→TOTP 计算确认→挑战兑现→令牌；protojson oneof 平铺 / 驼峰键名两种编码坑已在脚本内钉住）。
 - **接缝（Unimplemented/空应答桩）**：SAML IdP、CAS、CIBA、Device Flow、SCIM 出向 push 与 REST server 面、LDAP Server/Directory Sync 引擎、RADIUS、WebAuthn/Passkey（start/complete passkey）、Federation authorize/callback 流、Risk 评分引擎执行端（写入端已落——策略配置面可读写、事件台账有数据，评分/拦截逻辑随引擎落域）、邮件/短信通道（验证码/邮件走 tracing 日志 + Redis，流程端到端可用但不出网）。trusted devices 注册面未接（空列表语义）。
