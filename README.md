@@ -1,41 +1,43 @@
-# RushWind IAM · 疾风统一认证中心
+# RushWind IAM
 
-**[go-wind-iam](https://github.com/tx7do/go-wind-iam) 的 Rust 复刻版**：go-wind 家族的独立统一认证中心（SSO），标准 OIDC / OAuth 2.0 协议、零适配接入。基座方法论对齐 [rushwind-cms](https://github.com/tx7do/rushwind-cms)——proto 契约驱动、构建期确定性生成、瘦 BFF 代理、黄金 DDL 引导。
+[English](./README.md) | [中文](./README.zh-CN.md)
 
-> **移植进度**：基座脚手架 + 契约同步链 + 黄金 DDL（56 表）+ 14 个领域服务 + 登录链全链路 + 管理 BFF（19 代理面 + portal 聚合）+ **OIDC 协议面全流程**（Discovery/JWKS/authorize+PKCE/内置登录页/token 三 grant/userinfo 裁剪/logout+back-channel + applications 管理域）与 **Phase 3 前半**（菜单种子 61 条、api sync 收敛 + (path,method) RBAC 策略门 fail-closed、登录锁定/解锁、审计三域落库）已落地并全流程冒烟通过；TOTP MFA、SSE 等尾部项按 `backend/AGENTS.md` 的分期清单继续。
+**A Rust port of [go-wind-iam](https://github.com/tx7do/go-wind-iam)** — the standalone unified authentication center (SSO) of the go-wind family: standard OIDC / OAuth 2.0 protocol with zero-adaptor integration. Base methodology aligned with [rushwind-cms](https://github.com/tx7do/rushwind-cms): proto-contract driven, deterministic build-time generation, thin BFF proxies, golden-DDL bootstrap.
 
-## 架构
+> **Porting status**: the full functional port plus the authentication-domain completion has landed (2026-12-30) — 51/51 admin-BFF contract surfaces; registration / OTP login / impersonation / token management all work end to end; `e2e-test.sh` passes 9/9.
+
+## Architecture
 
 ```
 HTTP/REST
-  └─ admin-api    管理 BFF（REST :5600）──gRPC──┐
-                                                ▼
-                                  core-service（gRPC :7791）
-                                    ├─ REST :7790（OIDC 协议面 + healthz/readyz）
-                                    ├─ sea-orm → PostgreSQL
-                                    └─ redis（令牌族/会话/验证码/MFA 挑战）
+  └─ admin-api    Admin BFF (REST :5600) ──gRPC──┐
+                                                  ▼
+                                   core-service (gRPC :7791)
+                                     ├─ REST :7790 (OIDC protocol surface + healthz/readyz)
+                                     ├─ sea-orm → PostgreSQL
+                                     └─ redis (token families / sessions / OTP codes / MFA challenges)
 ```
 
-- **契约驱动**：`api/protos` 字节同步自 go-wind-iam（MANIFEST 校验门防手改），构建期生成 prost/pbjson 类型 + tonic gRPC 面 + admin BFF 的路由/绑定/trait/挂载面。
-- **领域种子幂等**：权限组/权限点/角色+元数据/默认管理员按 code 收敛；租户管理员模板端点黑名单与 Go 侧 `TenantManagerDeniedApiPrefixes` 对齐。
-- **认证链兼容**：登录密码 AES-128-CBC 信封（key 与 Go/前端一致）、bcrypt 落库、HS256 JWT（claims 同族）、Redis 令牌族 `gwc:at/rt/bl:`、HttpOnly refresh Cookie、verify-and-revoke 原子旋转。
+- **Contract-driven**: `api/protos` is byte-synced from go-wind-iam (a MANIFEST verification gate prevents hand edits); the build generates prost/pbjson types + tonic gRPC surfaces + the admin BFF's routes / bindings / traits / mount glue.
+- **Idempotent domain seeds**: permission groups / permission points / roles + metadata / default admin converge by code; the tenant-admin template endpoint blocklist mirrors the Go side's `TenantManagerDeniedApiPrefixes`.
+- **Compatible authentication chain**: login password AES-128-CBC envelope (key identical to Go/frontend), bcrypt storage, HS256 JWT (same claims family), Redis token families `gwc:at/rt/bl:`, HttpOnly refresh cookie, atomic verify-and-revoke rotation.
 
-## 快速开始
+## Quick Start
 
-| 工具 | 版本 |
-|------|------|
-| Rust | stable（workspace `rust-version = 1.81`） |
-| buf | 最新版（需在 PATH） |
+| Tool | Version |
+|------|---------|
+| Rust | stable (workspace `rust-version = 1.81`) |
+| buf | latest (must be on PATH) |
 | PostgreSQL / Redis | 12+ / 7+ |
 
 ```bash
 cd backend
 cargo build
-cargo run -p core-service   # 先起：空库自动建表+种子；gRPC :7791 + 协议 REST :7790
-cargo run -p admin-api      # 管理 BFF :5600
+cargo run -p core-service   # start this first: empty database auto-creates tables + seeds; gRPC :7791 + protocol REST :7790
+cargo run -p admin-api      # admin BFF :5600
 ```
 
-配置为内嵌 YAML + 环境变量覆盖（`RUSHWIND_DATABASE_SOURCE` / `RUSHWIND_REDIS_ADDR` / `RUSHWIND_REDIS_PASSWORD` / `jwt_signing_key`），详见 [backend/AGENTS.md](backend/AGENTS.md)。
+Configuration is embedded YAML + environment-variable overrides (`RUSHWIND_DATABASE_SOURCE` / `RUSHWIND_REDIS_ADDR` / `RUSHWIND_REDIS_PASSWORD` / `jwt_signing_key`); see [backend/AGENTS.md](backend/AGENTS.md).
 
 ## License
 
