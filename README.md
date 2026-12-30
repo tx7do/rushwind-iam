@@ -1,8 +1,10 @@
 <div align="center">
 
+<img src="docs/brand/rushwind-icon.svg" width="120" alt="RushWind IAM" />
+
 # RushWind IAM
 
-**A Rust port of [go-wind-iam](https://github.com/tx7do/go-wind-iam) — the standalone unified identity provider (SSO) of the go-wind family: standard OIDC / OAuth 2.0, zero-adaptor integration**
+**The standalone unified identity provider (SSO) of the RushWind family: standard OIDC / OAuth 2.0, zero-adaptor integration**
 
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.81+-DEA584?logo=rust)](https://www.rust-lang.org/)
@@ -36,7 +38,7 @@ Four things to take away: the **proto contract** is the single source of truth (
 
 ## Highlights
 
-- **A faithful port, not a rewrite of the wire**: contracts byte-sync from go-wind-iam (MANIFEST gate), the login password travels in the same AES-128-CBC envelope, JWT claims stay in the same family, and the Redis token-family layout (`gwc:at/rt/bl:`) is mirrored — Go-side frontends and callers keep working unchanged
+- **Wire-compatible with the go-wind ecosystem**: contracts stay byte-identical (MANIFEST gate), the login password travels in the same AES-128-CBC envelope, JWT claims stay in the same family, and the Redis token-family layout (`gwc:at/rt/bl:`) is mirrored — existing frontends and callers keep working unchanged
 - **Contract-driven, zero hand-written routes**: route table / binding plans / service traits / mount glue are deterministically generated from the contract at build time; the BFF's 51 proxy faces are a generated pass-through table — all 51 contract faces are mounted
 - **The full OIDC / OAuth 2.0 protocol flow**: Discovery / JWKS, authorize with PKCE enforced and a redirect whitelist, a built-in server-rendered login page, three token grants (authorization_code + PKCE / refresh_token rotation / client_credentials M2M), userinfo scope trimming, logout with back-channel notification
 - **Golden-DDL bootstrap**: the 56-table `schema.sql` is the entity source of truth; an empty database auto-creates everything on first boot plus idempotent seeds (5 permission groups / 5 permission points / 3 roles with metadata / the default admin / 61 menus)
@@ -47,7 +49,7 @@ Four things to take away: the **proto contract** is the single source of truth (
 
 ### Why keep the contracts byte-identical
 
-**Because the point of the port is drop-in compatibility — not a fresh dialect.** Frontends, integrations and operational knowledge built against go-wind-iam keep applying: same routes, same error envelope, same envelope'd passwords, same token semantics. The Rust stack buys deployment footprint and memory safety; it does not ask you to migrate anything.
+**Because the point is drop-in compatibility — not a fresh dialect.** Frontends, integrations and operational knowledge built against the go-wind IAM contract keep applying: same routes, same error envelope, same envelope'd passwords, same token semantics. Pick RushWind IAM and nothing on the calling side needs to migrate.
 
 ---
 
@@ -372,7 +374,7 @@ OIDC protocol traffic skips the BFF entirely: browser → core :7790 protocol RE
 
 ## Current Status
 
-**Landed** (phases 0–5: the full functional port plus the authentication-domain completion)
+**Landed** (phases 0–5: the full functional surface plus the authentication-domain completion)
 
 - Contract pipeline: proto byte-sync (MANIFEST gate) → annotated descriptor → build-time generation of routes / traits / mounts / proxies; the golden DDL carries 56 tables with idempotent bootstrap + seeds
 - Two-service topology: admin BFF (REST :5600 + SSE :5601) → core (gRPC :7791 + OIDC protocol REST :7790), all 51 BFF contract faces mounted

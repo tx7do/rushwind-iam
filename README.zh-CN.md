@@ -1,8 +1,10 @@
 <div align="center">
 
+<img src="docs/brand/rushwind-icon.svg" width="120" alt="RushWind IAM" />
+
 # RushWind IAM · 疾风统一认证中心
 
-**[go-wind-iam](https://github.com/tx7do/go-wind-iam) 的 Rust 复刻版——go-wind 家族的独立统一认证中心（SSO）：标准 OIDC / OAuth 2.0 协议、零适配接入**
+**RushWind 家族的独立统一认证中心（SSO）：标准 OIDC / OAuth 2.0 协议、零适配接入**
 
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-1.81+-DEA584?logo=rust)](https://www.rust-lang.org/)
@@ -36,7 +38,7 @@ HTTP/REST
 
 ## 亮点
 
-- **忠实复刻，不动线上语义**：契约字节同步自 go-wind-iam（MANIFEST 门）、登录密码走同一把 AES-128-CBC 信封、JWT claims 同族、Redis 令牌族布局（`gwc:at/rt/bl:`）同构——Go 侧前端与调用方零改动继续用
+- **与 go-wind 生态线上兼容**：契约保持字节一致（MANIFEST 门）、登录密码走同一把 AES-128-CBC 信封、JWT claims 同族、Redis 令牌族布局（`gwc:at/rt/bl:`）同构——存量前端与调用方零改动继续用
 - **契约驱动，零手写路由**：路由表 / 绑定计划 / 服务 trait / 挂载胶水全部由契约在构建期确定性生成；BFF 的 51 个代理面是一张生成的 pass-through 表——51/51 契约面全量挂载
 - **OIDC / OAuth 2.0 协议面全流程**：Discovery / JWKS、authorize 强制 PKCE + 重定向白名单、内置服务端渲染登录页、三种 token grant（authorization_code+PKCE / refresh_token 旋转 / client_credentials M2M）、userinfo 按 scope 裁剪、logout 附 back-channel 通知
 - **黄金 DDL 引导**：56 表 `schema.sql` 是 entity 唯一事实源；空库首次启动自动建表 + 幂等种子（权限组 5 / 权限点 5 / 角色 3 + 元数据 / 默认管理员 / 菜单 61 条）
@@ -47,7 +49,7 @@ HTTP/REST
 
 ### 为什么保持契约字节一致
 
-**因为复刻的意义就是即插即用——不是发明一门新方言。** 基于 go-wind-iam 构建的前端、集成与运维经验全部继续适用：同样的路由、同样的错误信封、同样的密码信封、同样的令牌语义。Rust 技术栈换来的是部署足迹与内存安全，不要求你迁移任何东西。
+**因为要的就是即插即用——不是发明一门新方言。** 基于 go-wind IAM 契约构建的前端、集成与运维经验全部继续适用：同样的路由、同样的错误信封、同样的密码信封、同样的令牌语义。选 RushWind IAM，调用侧不需要迁移任何东西。
 
 ---
 
@@ -260,7 +262,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 | 功能 | 说明 |
 |------|-----|
-| 站内消息 | 消息 CRUD + 发送（扇出收件人行）+ 撤回（置 REVOKED）、收件箱读/状态批量操作与计数（CMS 参照移植） |
+| 站内消息 | 消息 CRUD + 发送（扇出收件人行）+ 撤回（置 REVOKED）、收件箱读/状态批量操作与计数 |
 | 通知渠道 | 渠道 CRUD + 测试发送（`send_test` / `send_test_email`）；投递台账 list/get |
 | 通知模板 | 模板 CRUD + 试渲染（`render_notification_template`） |
 | 通知偏好 | 我的偏好（get / update）与我的分类 |
@@ -372,7 +374,7 @@ OIDC 协议流量完全不走 BFF：browser → core :7790 协议 REST → Redis
 
 ## 当前状态
 
-**已落地**（Phase 0–5：全量功能性移植 + authentication 域补全）
+**已落地**（Phase 0–5：全量功能面 + authentication 域补全）
 
 - 契约管线：proto 字节同步（MANIFEST 门）→ 带注解 descriptor → 构建期生成路由 / trait / 挂载 / 代理；黄金 DDL 56 表 + 幂等引导 + 种子
 - 两服务拓扑：admin BFF（REST :5600 + SSE :5601）→ core（gRPC :7791 + OIDC 协议 REST :7790），51/51 BFF 契约面挂载
