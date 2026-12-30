@@ -29,3 +29,10 @@ rustc-ice-*.txt
 # ZCode session artifacts
 .zcode/
 __pycache__/
+
+# frontend
+frontend/admin/node_modules
+frontend/admin/**/node_modules
+frontend/admin/**/dist
+frontend/admin/**/dist.zip
+frontend/admin/**/.turbo

@@ -50,6 +50,15 @@ HTTP/REST
 5. **vendor 局部补丁**：`[patch."https://github.com/tx7do/rushwind"]` 把 `rushwind-gen-http` 指向 `backend/vendor/rushwind-gen-http/`——放行 google.api.http 嵌套字段路径变量（`{data.id}`，dynamic-groups/permission-policies/relation-tuples 的更新路由用到；grpc-gateway 语义、matchit 与运行时 binder 均已支持，仅构建期校验器收紧）。上游放行后撤除。
 6. **(path, method) RBAC**：不引入 OPA 运行时——自实现策略匹配器（Phase 3），快照经 core gRPC 拉取、启动装载 + 角色变更热更、fail-closed；语义对齐 Go rbac.rego 的 (resource pattern, action) 匹配。
 
+## 前端（frontend/admin）
+
+管理控制台为 **Vben Admin monorepo**（Vue3 + AntD + Turbo/pnpm）——自 `go-wind-iam/frontend/admin` 整体复制（JS/TS 与后端语言无关；契约字节一致故零改动可用）：
+
+- dev：`cd frontend/admin && pnpm install && pnpm dev:antd`（:5888；vite 代理 `/api` → BFF :5600，SSE 直连 :5601）；
+- `VITE_AES_KEY` 与 core 的登录信封 key 同源（前端自行 AES 加密密码）；
+- 登录/会话链：密码登录（MFA 已注册时返回 mfa_operation_id → 动态码页 verify 兑现）、验证码登录（register/login-otp 白名单面）、HttpOnly refresh Cookie 对；
+- `node_modules`/`dist`/`.turbo` 在 .gitignore（仓库只存源码）。
+
 ## 目录结构
 
 ```

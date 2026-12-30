@@ -10,6 +10,9 @@ members = ["crates/*", "services/*"]
 rushwind-gen-http = { path = "vendor/rushwind-gen-http" }
 # 位置化路由模板配套：glue 的 path-var 捕获按 `v{idx}` 位置回退。
 rushwind-http-binding = { path = "vendor/rushwind-http-binding" }
+# 分页过滤的时间列绑定：query JSON 的 `field__gte` 时间文本解析后绑定
+# chrono（裸文本撞 `timestamptz >= text` 的 PG 类型错误）。
+rushwind-storage-seaorm-support = { path = "vendor/rushwind-storage-seaorm-support" }
 
 [workspace.package]
 version = "0.0.1"

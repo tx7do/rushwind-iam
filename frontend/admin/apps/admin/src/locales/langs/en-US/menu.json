@@ -1,0 +1,85 @@
+{
+  "profile": {
+    "moduleName": "Personal Center",
+    "profile": "Personal Information",
+    "settings": "Personal Settings",
+    "security": "Security Settings",
+    "customize": "Interface Customization",
+    "notification": "Notifications",
+    "internalMessage": "Internal Messages",
+    "profileMfa": "Profile & Two-Factor"
+  },
+  "permission": {
+    "moduleName": "Permission Management",
+    "role": "Role Management",
+    "permission": "Permission Management",
+    "permissionPolicy": "Condition Policies (ABAC)",
+    "relationTuple": "Relation Tuples (ReBAC)",
+    "dynamicGroup": "Dynamic Groups",
+    "privilegeElevation": "Privilege Elevation (JIT)",
+    "roleTree": "Role Tree",
+    "hook": "Event Hooks",
+    "riskPolicy": "Risk Policy"
+  },
+  "opm": {
+    "moduleName": "Organization & Personnel",
+    "orgUnit": "Organization Management",
+    "position": "Position Management",
+    "user": "User Management",
+    "userDetail": "User Details"
+  },
+  "tenant": {
+    "moduleName": "Tenant Management",
+    "member": "Tenant List"
+  },
+  "system": {
+    "moduleName": "System Management",
+    "loginPolicy": "Login Policy",
+    "identityProvider": "Identity Providers",
+    "menu": "Menu Management",
+    "scim": "Directory Sync",
+    "scimToken": "SCIM Tokens",
+    "scimProvisionTarget": "Provisioning Targets",
+    "directorySync": "Inbound Directory Sync",
+    "periodicTask": "Periodic Tasks",
+    "hook": "Event Hooks",
+    "riskPolicy": "Risk Policy",
+    "sessions": "Online Sessions",
+    "passwordPolicy": "Password Policy",
+    "monitorAlert": "Monitor Alerts",
+    "recycleBin": "Recycle Bin",
+    "apiToken": "API Tokens"
+  },
+  "log": {
+    "moduleName": "Audit Logs",
+    "loginAuditLog": "Login Logs",
+    "apiAuditLog": "API Logs",
+    "dataAccessAuditLog": "Data Logs",
+    "operationAuditLog": "Operation Logs",
+    "permissionAuditLog": "Permission Logs"
+  },
+  "internalMessage": {
+    "moduleName": "Internal Messages",
+    "internalMessage": "Message Management",
+    "internalMessageCategory": "Message Categories",
+    "inbox": "My Inbox"
+  },
+  "developer": {
+    "moduleName": "Developer",
+    "api": "API Management",
+    "dict": "Data Dictionary",
+    "task": "Task Scheduler",
+    "language": "Language Management"
+  },
+  "application": {
+    "moduleName": "Application Management",
+    "applications": "Application List"
+  },
+  "notification": {
+    "moduleName": "Notifications",
+    "channels": "Notification Channels",
+    "rules": "Notification Routing Rules",
+    "deliveries": "Notification Deliveries",
+    "templates": "Templates"
+  }
+}

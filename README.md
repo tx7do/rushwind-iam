@@ -23,6 +23,7 @@
 ## The Architecture in 30 Seconds
 
 ```text
+  └─ frontend/admin  Vben Admin console (Vue3 + AntD, dev :5888 → /api proxy :5600)
 HTTP/REST
   └─ admin-api    admin BFF ── REST :5600 · SSE :5601 /events ──gRPC──┐
                                                                       ▼
@@ -102,6 +103,8 @@ export RUSHWIND_REDIS_PASSWORD="*Abcd123456"
 export OIDC_ISSUER="http://127.0.0.1:7790"    # without it the OIDC protocol surface is not assembled
 
 cargo run -p core-service   # start this first: gRPC :7791 + protocol REST :7790 (empty DB auto-creates tables + seeds)
+# the admin console (dev): pnpm >= 9, node >= 20
+cd frontend/admin && pnpm install && pnpm dev:antd   # :5888 (UI) — /api proxies to :5600
 cargo run -p admin-api      # admin BFF: REST :5600 + SSE :5601 /events (CORE_GRPC_ADDR defaults to http://127.0.0.1:7791)
 ```
 
@@ -279,6 +282,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 ```text
 rushwind-iam/
+├── frontend/admin/                   # the admin console (Vben Admin monorepo, copied from go-wind-iam/frontend/admin)
+│   ├── apps/admin/                   #   the Vue3 + AntD app (dev :5888, /api → BFF :5600, SSE :5601)
+│   └── packages/ internal/           #   the shared workspace libraries
 └── backend/
     ├── api/                          # the contract layer (no business logic)
     │   ├── protos/                   #   ★ proto snapshot — byte-frozen, MANIFEST.sha256 gate, never hand-edited

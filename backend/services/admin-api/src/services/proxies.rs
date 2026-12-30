@@ -857,8 +857,8 @@ passthrough_proxy! {
                 -> pbjson_types::Empty,
             pass tenant_exists(identity_v1::TenantExistsRequest)
                 -> identity_v1::TenantExistsResponse,
-            stub get_branding(proto::proto::admin::service::v1::GetBrandingRequest)
-                -> proto::proto::admin::service::v1::BrandingResponse,
+            hand get_branding(proto::proto::admin::service::v1::GetBrandingRequest)
+                -> proto::proto::admin::service::v1::BrandingResponse => tenant_branding,
         ]
     }
 }
@@ -912,3 +912,4 @@ passthrough_proxy! {
         ]
     }
 }
+

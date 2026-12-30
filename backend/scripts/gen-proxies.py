@@ -143,8 +143,6 @@ SKIP_BY_FACE = {"app": set(), "admin": set()}
 STUB_METHODS = {
     ("Menu", "sync_menus"),
     ("Permission", "sync_permissions"),
-    # 品牌读：BFF 聚合/信封语义（领域面无对应 RPC）。
-    ("Tenant", "get_branding"),
 }
 
 # 行为模块（手写面）按 face 路由：admin → services/behaviors.rs，
@@ -179,6 +177,8 @@ BEHAVIOR_METHODS = {
         ("RecycleBin", "purge"): "recycle_purge",
         # 管理员改密：路径参数 ↔ 域凭据重置（behaviors 逐字段搬运）。
         ("User", "edit_user_password"): "edit_user_password",
+        # 品牌读：租户行品牌字段聚合（领域面无对应 RPC）。
+        ("Tenant", "get_branding"): "tenant_branding",
         # api sync：契约扫描语料聚合在本二进制（ROUTES 表）——
         # behaviors::sync_apis 推送收敛 + 策略热更。
         ("Api", "sync_apis"): "sync_apis",

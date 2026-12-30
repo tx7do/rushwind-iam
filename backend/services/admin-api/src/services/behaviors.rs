@@ -1319,3 +1319,62 @@ pub async fn edit_user_password(
         .map_err(map_status)?;
     Ok(pbjson_types::Empty {})
 }
+
+
+// ── 控制台品牌（租户行品牌字段聚合）────────────────────────────
+
+pub async fn tenant_branding(
+    state: &Arc<AppState>,
+    ctx: &Ctx,
+    req: admin_v1::GetBrandingRequest,
+) -> Result<admin_v1::BrandingResponse, StatusError> {
+    // code 缺省 = 平台租户（0）；带 code 时按 code 定位。
+    let mut tenants =
+        id_v1::tenant_service_client::TenantServiceClient::new(state.core_channel.clone());
+    // 平台租户行可能不存在（租户按需建档）——查不到时回退内建品牌。
+    let row = if req.code.is_empty() {
+        match tenants
+            .get(crate::services::with_operator(
+                ctx,
+                id_v1::GetTenantRequest {
+                    query_by: Some(id_v1::get_tenant_request::QueryBy::Id(0)),
+                    view_mask: None,
+                },
+            ))
+            .await
+        {
+            Ok(r) => r.into_inner(),
+            Err(_) => id_v1::Tenant::default(),
+        }
+    } else {
+        match tenants
+            .get(crate::services::with_operator(
+                ctx,
+                id_v1::GetTenantRequest {
+                    query_by: Some(id_v1::get_tenant_request::QueryBy::Code(req.code)),
+                    view_mask: None,
+                },
+            ))
+            .await
+        {
+            Ok(r) => r.into_inner(),
+            Err(_) => id_v1::Tenant::default(),
+        }
+    };
+    Ok(admin_v1::BrandingResponse {
+        tenant_code: row.code.clone().unwrap_or_default(),
+        display_name: row
+            .brand_display_name
+            .clone()
+            .or(row.name)
+            .unwrap_or_else(|| "GoWind IAM".to_string()),
+        logo_url: row.logo_url.unwrap_or_default(),
+        primary_color: row.brand_primary_color.unwrap_or_default(),
+        login_domain: row.brand_login_domain.unwrap_or_default(),
+        captcha: Some(admin_v1::CaptchaChallengeConfig {
+            enabled: false,
+            provider: String::new(),
+            site_key: String::new(),
+        }),
+    })
+}

@@ -1,0 +1,85 @@
+{
+  "profile": {
+    "moduleName": "个人中心",
+    "profile": "个人资料",
+    "settings": "个人设置",
+    "security": "安全设置",
+    "customize": "界面定制",
+    "notification": "消息通知",
+    "internalMessage": "站内消息",
+    "profileMfa": "个人资料与两步验证"
+  },
+  "permission": {
+    "moduleName": "权限管理",
+    "role": "角色管理",
+    "permission": "权限管理",
+    "permissionPolicy": "条件策略（ABAC）",
+    "relationTuple": "关系元组（ReBAC）",
+    "dynamicGroup": "动态组",
+    "privilegeElevation": "特权激活（JIT）",
+    "roleTree": "角色树",
+    "hook": "事件钩子（Hook）",
+    "riskPolicy": "风控策略"
+  },
+  "opm": {
+    "moduleName": "组织人员",
+    "orgUnit": "组织管理",
+    "position": "职位管理",
+    "user": "用户管理",
+    "userDetail": "用户详情"
+  },
+  "tenant": {
+    "moduleName": "租户管理",
+    "member": "租户列表"
+  },
+  "system": {
+    "moduleName": "系统管理",
+    "loginPolicy": "登录策略",
+    "identityProvider": "身份源管理",
+    "menu": "菜单管理",
+    "scim": "企业目录同步",
+    "scimToken": "SCIM 令牌",
+    "scimProvisionTarget": "出向推送目标",
+    "directorySync": "入向目录同步",
+    "periodicTask": "周期任务",
+    "hook": "事件钩子（Hook）",
+    "riskPolicy": "风控策略",
+    "sessions": "在线会话",
+    "passwordPolicy": "密码策略",
+    "monitorAlert": "监控告警",
+    "recycleBin": "回收站",
+    "apiToken": "API 令牌"
+  },
+  "log": {
+    "moduleName": "日志审计",
+    "loginAuditLog": "登录日志",
+    "apiAuditLog": "API日志",
+    "dataAccessAuditLog": "数据日志",
+    "operationAuditLog": "操作日志",
+    "permissionAuditLog": "权限日志"
+  },
+  "internalMessage": {
+    "moduleName": "站内消息",
+    "internalMessage": "消息管理",
+    "internalMessageCategory": "消息分类",
+    "inbox": "我的收件箱"
+  },
+  "developer": {
+    "moduleName": "开发者",
+    "api": "API管理",
+    "dict": "数据字典",
+    "task": "任务调度",
+    "language": "语言管理"
+  },
+  "application": {
+    "moduleName": "应用管理",
+    "applications": "应用列表"
+  },
+  "notification": {
+    "moduleName": "通知管理",
+    "channels": "通知渠道",
+    "rules": "通知路由规则",
+    "deliveries": "通知投递记录",
+    "templates": "通知模板"
+  }
+}
