@@ -27,14 +27,15 @@ PROTO_DIR="$HERE/protos"
 MANIFEST="$HERE/MANIFEST.sha256"
 SRC="${GOWIND_IAM_API_DIR:-/d/GoProject/go-wind-iam/backend/api/protos}"
 
-# BOM 归一化输出（无 BOM 原样，有 BOM 剥头三字节）。
+# BOM + 行尾归一化输出（无 BOM 原样，有 BOM 剥头三字节；CRLF 归一为 LF，
+# 避免 Windows autocrlf 与 Linux CI 的 sha256 不一致）。
 norm() {
   local f="$1" b
   b="$(head -c 3 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')"
   if [[ "$b" == "efbbbf" ]]; then
-    tail -c +4 "$f"
+    tail -c +4 "$f" | tr -d '\r'
   else
-    cat "$f"
+    tr -d '\r' < "$f"
   fi
 }
 
