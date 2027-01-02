@@ -1320,7 +1320,6 @@ pub async fn edit_user_password(
     Ok(pbjson_types::Empty {})
 }
 
-
 // ── 控制台品牌（租户行品牌字段聚合）────────────────────────────
 
 pub async fn tenant_branding(
